@@ -1,0 +1,52 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hushwater</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-32 -32 64 64'%3E%3Cpath d='M-24-8L-12-26H12L24-8L0 26Z' fill='%23ff7fc4' stroke='%237c1f55' stroke-width='5'/%3E%3C/svg%3E">
+<meta name="claude:search" content="Hushwater is a playable deck-building race game. Two to four thieves explore a sinking ruin room by room, grab a relic and get out before the water and a noise-hunting creature reach them. Dark teal water, pale stone hex rooms, cards along the bottom. Play single races or five-race seasons against bots in the browser.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@500;700;800&family=Rakkas&display=swap">
+<link rel="stylesheet" href="./style.css">
+<link rel="stylesheet" href="./season.css">
+</head><body>
+<main id="menu">
+  <svg id="scene" viewBox="75 2 250 236" aria-hidden="true"></svg>
+  <div class="pitch">
+    <h1>Hushwater</h1>
+    <p>The ruin is sinking. Grab a relic, keep quiet, and get out before the others do.</p>
+    <button id="resume" class="go" hidden>Continue your race</button>
+    <div class="row" id="solo"><span>Race against</span>
+      <button class="go" data-bots="1">1 bot</button><button class="go" data-bots="2">2 bots</button><button class="go" data-bots="3">3 bots</button></div>
+    <div class="row" id="seasonmenu"></div>
+    <form id="online" hidden>
+      <h2>Race friends</h2>
+      <div class="row"><label for="nick">Your name</label><input id="nick" maxlength="14" autocomplete="nickname"></div>
+      <div class="row"><button type="button" id="host" class="go">Open a table</button><input id="code" aria-label="Table code" placeholder="Code" maxlength="4" autocapitalize="characters" autocomplete="off"><button class="go" id="join">Join</button></div>
+    </form>
+    <div id="lobby" role="status" hidden></div>
+    <button class="plain" data-help>How to play</button>
+  </div>
+</main>
+<main id="season" hidden></main>
+<div id="game" hidden>
+  <header id="thieves"></header>
+  <section id="ruin"><svg id="board" role="group" aria-label="The ruin"><g id="rooms"></g><g id="pawns"></g><g id="marks"></g></svg>
+    <p id="tide"></p><div id="tools"><button id="zoom" class="plain"></button><button id="pause" class="plain">Menu</button></div>
+    <div id="call" aria-hidden="true"></div><div id="low"><div id="deed"></div><div id="news" aria-hidden="true"></div></div><p id="said" class="sr" aria-live="polite"></p></section>
+  <aside id="shop"><h2><span>Market <small id="purse"></small></span><button id="shut" class="plain">Close</button></h2><div id="row"></div></aside>
+  <footer><div id="bar"></div><div id="hand"></div><p id="deck"></p></footer>
+</div>
+<dialog id="help"><h2>How to play</h2>
+  <p><b>Win</b> by having the most points. Relics, pearls and good cards all count, and the first thieves out get a bonus.</p>
+  <p><b>On your turn</b> play cards from your hand for steps, pearls and quiet. Tap a glowing room to move there: the number is its cost in steps, and the pink number is the noise it makes. Spend pearls in the Market to add better cards to your deck.</p>
+  <p><b>New rooms</b> appear when you walk into the dark. You choose which way they face. Opening one costs an extra step and makes 1 noise. Squeezing through a wall costs an extra step and makes 2.</p>
+  <p><b>The Listener</b> moves at the end of every round toward the noisiest thief. If it reaches you, you lose <span data-catch></span> air. It gets faster each time someone takes a relic.</p>
+  <p><b>The water</b> starts rising in round <span data-start-water></span>, or <span data-warning></span> rounds after the first thief gets out if that is sooner. It takes the outer rooms first and moves one ring inward every <span data-every></span> rounds. End your turn in a flooded room and you lose 2 air. Once the Landing floods, every round hurts more.</p>
+  <p><b>Some Market cards never join your deck.</b> "Use now" cards work the moment you buy them. Dares are free if you meet their condition right now, one a turn. Crew cards do more if you already played another crew card this turn.</p>
+  <p><b>Jitters</b> cards turn up in your deck when the Listener catches you. They make 1 noise even if you don't play them. Your noise stops at 8: any more brings down a doorway nearby, though you can still squeeze through.</p>
+  <p><b>Get out</b> by carrying one relic back to the Landing. Run out of air and you drop the relic, lose half your pearls and miss the bonus.</p>
+  <p><b>A season</b> is five races against the same bots. Between races you spend drips in the Dry Room to change your starting deck.</p>
+  <button class="go" data-close>Got it</button></dialog>
+<dialog id="rest"><h2>Taking a breath</h2><p id="restnote"></p>
+  <div class="stack"><button class="go hot" data-close>Keep playing</button><button class="go" data-help>How to play</button><button class="go" data-menu>Leave the race</button></div></dialog>
+<dialog id="moved"><h2>Playing elsewhere</h2><p>This seat is now open in another tab, so this one has stopped.</p><button class="go" data-back>Play here instead</button></dialog>
+<dialog id="end"></dialog>
+<script type="module" src="./main.js"></script>
+</body></html>

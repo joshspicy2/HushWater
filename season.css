@@ -1,0 +1,29 @@
+/* The Dry Room, between the races of a season. Colours and cards come from style.css. */
+#seasonmenu{flex-basis:100%;margin-top:6px}#seasonmenu>span{flex-basis:100%;color:var(--dim)}
+#season{min-height:100dvh;display:flex;flex-direction:column}
+.s-top{background:var(--water);height:clamp(112px,16dvh,190px);flex:none;overflow:hidden}.s-top svg{width:100%;height:100%;display:block;overflow:visible}
+.s-done{padding-top:18px}.s-fall{animation:s-fall 2.1s ease-in infinite}@keyframes s-fall{from{transform:none;opacity:1}80%{opacity:1}to{transform:translateY(13px);opacity:0}}
+.s-page{flex:1;width:100%;max-width:1180px;margin:0 auto;padding:18px 16px 24px;display:grid;gap:24px;align-content:start}
+.s-page h1{font-size:clamp(42px,12vw,60px);color:var(--stone);margin:2px 0 10px;overflow-wrap:anywhere}.s-page h1:focus{outline:0}
+.s-page h2{font-size:30px;color:var(--stone);margin-bottom:4px}.s-page h2 small{font:700 16px "Alegreya Sans",system-ui,sans-serif;color:var(--dim);margin-left:6px}
+.s-count,.s-note{color:var(--dim);font-weight:700}
+.s-table{width:100%;border-collapse:collapse;margin:14px 0 12px;font-variant-numeric:tabular-nums;font-size:18px}
+.s-table th{font-size:15px;color:var(--dim);font-weight:700}.s-table th,.s-table td{text-align:right;padding:8px 10px;border-bottom:2px solid var(--water);vertical-align:top;white-space:nowrap}
+.s-table th:first-child,.s-table td:first-child{text-align:left;white-space:normal;overflow-wrap:anywhere;width:100%}.s-table .me{background:var(--water)}.s-table small{color:var(--dim);font-size:16px}
+.s-table i{display:inline-block;width:.7em;height:.8em;border-radius:50% 50% 3px 3px;background:var(--c);margin-right:.45em}
+.s-table ul,.s-deck{list-style:none;margin:4px 0 0;padding:0;display:flex;flex-wrap:wrap;gap:4px 6px}.s-table li{font-size:15px;line-height:1.2;color:var(--dim)}.s-table li:not(:last-child)::after{content:","}
+.s-deck li{background:var(--night);border-radius:7px;padding:3px 10px}.s-deck .new{background:var(--stone);color:var(--ink);font-weight:800}
+.s-offers{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:14px 0 22px}
+.s-offer{min-height:186px;width:100%}.s-kind{font-size:15px;font-weight:700;padding:5px 9px;width:100%}
+.s-offer.s-drop{background:#d8cdbd}.s-offer.s-perk{background:#d3e6e1}
+.s-offer.card:disabled{background:#b3a795}
+.s-offer[aria-pressed=true]{outline:4px solid var(--relic);outline-offset:0}.s-offer[aria-pressed=true] .s-kind{background:var(--relic);font-weight:800}
+.s-offer:focus-visible{outline:3px solid #fff;outline-offset:3px}
+.s-offer .cost{white-space:normal}
+.s-bar{position:sticky;bottom:0;z-index:2;background:var(--night);padding:9px max(16px,calc(50vw - 574px)) max(9px,env(safe-area-inset-bottom));display:flex;gap:8px;align-items:center;border-top:2px solid #04181c}
+.s-purse{margin-right:auto;line-height:1.15;font-size:15px;color:var(--dim)}.s-purse b{display:flex;align-items:center;gap:5px;font:400 24px/1 Rakkas,Georgia,serif;color:var(--stone)}.s-purse .sign{color:#7fd3dd}
+.s-bar button{flex:none}
+@media(min-width:900px){
+.s-page{grid-template-columns:minmax(0,380px) minmax(0,1fr);gap:48px;padding-top:24px}.s-page:not(:has(.s-main)){grid-template-columns:minmax(0,560px);justify-content:center}
+.s-offers{grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}.s-offer{min-height:158px}.s-top{height:clamp(110px,19dvh,170px)}}
+@media(max-height:500px) and (orientation:landscape){.s-top{height:84px}.s-offers{grid-template-columns:repeat(3,minmax(0,1fr))}}
