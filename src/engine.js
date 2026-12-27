@@ -45,21 +45,25 @@ function ownDeck(p) {
 }
 const extra = (p, k) => { const n = p.perks?.[k] ?? 0; if (!Number.isInteger(n) || n < 0 || n > 3) throw new Error('That is not a perk'); return n; };
 
-export function newGame({ players, seed = 1 }) {
+/** How many rings of rooms this ruin has around the Landing. Later races of a season go deeper. */
+export const sizeOf = s => s.size ?? RADIUS;
+export function newGame({ players, seed = 1, size = RADIUS, alert = 1 }) {
+  if (!Number.isInteger(size) || size < RADIUS || size > 8) throw new Error('That is not a size for a ruin');
   if (players.length < 2 || players.length > 4) throw new Error('Hushwater needs 2 to 4 thieves');
   const s = {
-    rng: seed | 0, round: 1, turn: 0, over: false, water: RADIUS + 1, alert: 1, out: 0,
+    rng: seed | 0, round: 1, turn: 0, over: false, size, water: size + 1, alert, out: 0,
     rooms: { [HOME]: { doors: [0, 1, 2, 3, 4, 5], kind: 'landing' } },
     relics: {}, listener: null, pending: null, log: [], seq: 0,
     stack: [], deck: [], row: [], players: [],
   };
-  for (const [kind, k] of Object.entries(ROOMS)) for (let i = 0; i < k; i++) s.stack.push({ kind, shape: int(s, SHAPES.length) });
+  const more = (size * (size + 1)) / (RADIUS * (RADIUS + 1)); // enough rooms for a bigger ruin
+  for (const [kind, k] of Object.entries(ROOMS)) for (let i = 0; i < Math.ceil(k * more); i++) s.stack.push({ kind, shape: int(s, SHAPES.length) });
   shuffle(s, s.stack);
   for (const c of MARKET) for (let i = 0; i < c.copies; i++) s.deck.push(c.id);
   shuffle(s, s.deck);
   s.row = s.deck.splice(0, 5);
   // Relics: one more than there are thieves, spread evenly around the rim so no two sit close.
-  const rim = ringPath(RADIUS), spin = rnd(s), many = players.length + 1;
+  const rim = ringPath(size), spin = rnd(s), many = players.length + 1;
   for (let i = 0; i < many; i++) {
     const k = rim[Math.floor(((spin + i / many) % 1) * rim.length)];
     s.relics[k] = { value: 13 + (i % 3) * 2, at: k };
@@ -67,9 +71,9 @@ export function newGame({ players, seed = 1 }) {
   s.players = players.map((p, seat) => {
     const deck = ownDeck(p);
     shuffle(s, deck);
-    return {
-      seat, name: p.name, bot: !!p.bot, at: HOME, air: MAX_AIR, noise: 0, quiet: extra(p, 'quiet'), pearls: PURSE[players.length][seat] + extra(p, 'pearls'), relic: null, status: 'in',
-      deck, hand: deck.splice(0, HAND + extra(p, 'cards')), discard: [], played: [], stays: [], steps: extra(p, 'steps'), moved: 0, slip: 0, swim: 0, next: 0, crew: 0, dared: 0, springs: [], score: null, place: null,
+    return { // old: points already on the cards brought in
+      seat, name: p.name, bot: !!p.bot, old: deck.reduce((t, id) => t + CARDS[id].glory, 0), at: HOME, air: MAX_AIR, noise: 0, quiet: extra(p, 'quiet'), pearls: PURSE[players.length][seat] + extra(p, 'pearls'), relic: null, status: 'in',
+      deck, hand: deck.splice(0, HAND + extra(p, 'cards')), discard: [], played: [], stays: [], steps: extra(p, 'steps'), moved: 0, slip: 0, swim: 0, next: 0, crew: 0, dared: 0, traps: TRAPS, springs: [], score: null, place: null,
     };
   });
   say(s, 'start', {});
@@ -162,15 +166,20 @@ function useCard(s, p, id) {
 /** Is there a way through side d without squeezing? */
 function passable(s, a, d) {
   const b = step(a, d), there = s.rooms[b];
-  return ring(b) <= RADIUS && s.rooms[a].doors.includes(d) && (!there || there.doors.includes((d + 3) % 6));
+  return ring(b) <= sizeOf(s) && s.rooms[a].doors.includes(d) && (!there || there.doors.includes((d + 3) % 6));
 }
 /** Cost of going from a to its neighbour through side d. walls=true when you must squeeze through. */
 export function passage(s, a, d, slip) {
   const b = step(a, d);
-  if (ring(b) > RADIUS) return null;
+  if (ring(b) > sizeOf(s)) return null;
   const there = s.rooms[b], door = passable(s, a, d);
   const wall = !door && !slip;
   return { to: b, wall, cost: (wall ? 2 : 1) + (there ? 0 : 1), noise: (wall ? 2 : 0) + (there ? 0 : 1), fresh: !there };
+}
+/** All the noise a move will make for this thief: the way through, hurrying, chimes and a rival's rattle. w comes from passage(). */
+export function noiseOf(s, p, w) {
+  const room = s.rooms[w.to];
+  return w.noise + (p.moved >= 4 ? 1 : 0) + (room?.kind === 'chimes' && !flooded(s, w.to) ? 2 : 0) + (room?.trap !== undefined && room.trap !== p.seat ? RATTLE_NOISE : 0);
 }
 // The Listener only uses rooms that are already open, and slides through walls.
 const open = (s, k) => DIRS.map((_, d) => step(k, d)).filter(n => s.rooms[n]);
@@ -185,7 +194,10 @@ function arrive(s, p, k) {
   p.at = k;
   const room = s.rooms[k];
   if (room.kind === 'pearls' && !room.used) { room.used = true; p.pearls += room.n; say(s, 'pearls', { seat: p.seat, n: room.n }); }
-  if (room.kind === 'chimes') { addNoise(s, p, 2); say(s, 'chimes', { seat: p.seat }); }
+  if (room.trap !== undefined && room.trap !== p.seat) { // someone else's rattle goes off, once
+    const by = room.trap; delete room.trap; addNoise(s, p, RATTLE_NOISE); say(s, 'sprung', { seat: p.seat, by, n: RATTLE_NOISE });
+  }
+  if (room.kind === 'chimes' && !flooded(s, k)) { addNoise(s, p, 2); say(s, 'chimes', { seat: p.seat }); }
   if (room.kind === 'moss') hush(p, 1);
   if (room.kind === 'spring' && !p.springs.includes(k) && p.air < MAX_AIR) { p.springs.push(k); p.air++; say(s, 'spring', { seat: p.seat }); }
 }
@@ -223,7 +235,7 @@ const ACTIONS = {
       s.pending.options = turnsThatFit(s, w.to, dir);
       if (t.kind === 'pearls') s.pending.n = ring(w.to) >= 3 ? 3 : 2;
       if (s.pending.options.length === 1) return ACTIONS.turn(s, p, { option: 0 });
-    } else { arrive(s, p, w.to); say(s, 'move', { seat: p.seat, wall: w.wall }); }
+    } else { say(s, 'move', { seat: p.seat, wall: w.wall }); arrive(s, p, w.to); }
   },
   turn(s, p, { option }) {
     const t = s.pending; if (!t) return 'There is no room to turn';
@@ -237,10 +249,17 @@ const ACTIONS = {
   open(s, p) {
     const room = s.rooms[p.at];
     if (room.kind !== 'chest' || room.used) return 'There is no chest to open here';
-    if (p.steps < 1) return 'Opening a chest takes a step';
-    p.steps--; room.used = true; addNoise(s, p, 1);
-    const n = 2 + int(s, 3) + (ring(p.at) >= 3 ? 1 : 0); p.pearls += n;
+    const afloat = flooded(s, p.at); // water floats the lid open: no step, no noise, and more inside
+    if (!afloat && p.steps < 1) return 'Opening a chest takes a step';
+    if (!afloat) { p.steps--; addNoise(s, p, 1); }
+    room.used = true;
+    const n = 2 + int(s, 3) + (ring(p.at) >= 3 ? 1 : 0) + (afloat ? AFLOAT : 0); p.pearls += n;
     say(s, 'chest', { seat: p.seat, n });
+  },
+  trap(s, p) {
+    const no = trapBlock(s, p); if (no) return no;
+    p.steps--; p.traps = trapsLeft(p) - 1; s.rooms[p.at].trap = p.seat;
+    say(s, 'trap', { seat: p.seat, at: p.at });
   },
   take(s, p) {
     const r = s.relics[p.at];
@@ -281,12 +300,23 @@ const ACTIONS = {
     advance(s);
   },
 };
+export const TRAPS = 2, RATTLE_NOISE = 3, AFLOAT = 2;
+export const flooded = (s, k) => ring(k) >= s.water;
+export const trapsLeft = p => p.traps ?? TRAPS;
+/** Why this thief can't set a rattle here, or nothing if they can. */
+export function trapBlock(s, p) {
+  if (p.at === HOME) return 'Rattles won\'t hold on the Landing';
+  if (!trapsLeft(p)) return 'You have no rattles left';
+  if (s.rooms[p.at].trap !== undefined) return 'There is already a rattle here';
+  if (flooded(s, p.at)) return 'Water would silence a rattle here';
+  if (p.steps < 1) return 'Setting a rattle takes a step';
+}
 export const price = (s, p, id) => CARDS[id].dare ? 0 : Math.max(1, CARDS[id].cost - (s.rooms[p.at].kind === 'peddler' ? 2 : 0));
 const DARED = {
   deep: (s, p, n) => ring(p.at) >= n,
   noise: (s, p, n) => p.noise >= n,
   near: (s, p, n) => !!s.listener && dist(s.listener, p.at) <= n,
-  flooded: (s, p) => ring(p.at) >= s.water,
+  flooded: (s, p) => flooded(s, p.at),
   broke: (s, p) => p.pearls === 0,
 };
 /** Can this thief buy, grab or claim this Market card right now? */
@@ -307,7 +337,9 @@ function wake(s) { // the Listener starts in, and returns to, the open room fart
 }
 function listen(s) {
   if (!s.listener) { if (s.round >= WAKES) { wake(s); if (s.listener) say(s, 'wake', {}); } return; }
-  const prey = inRuin(s).filter(p => p.noise > 0).sort((a, b) => b.noise - a.noise || dist(a.at, s.listener) - dist(b.at, s.listener))[0];
+  const prey = inRuin(s).filter(p => p.noise > 0 && !flooded(s, p.at)).sort((a, b) => b.noise - a.noise || dist(a.at, s.listener) - dist(b.at, s.listener))[0];
+  const loudest = Math.max(0, ...inRuin(s).map(p => p.noise));
+  for (const p of inRuin(s)) if (loudest && p.noise === loudest && flooded(s, p.at)) say(s, 'hidden', { seat: p.seat }); // the water saved them
   if (!prey) return;
   s.hunt = prey.seat;
   for (let i = 0; i < s.alert && s.listener !== prey.at; i++) s.listener = toward(s, s.listener, prey.at);
@@ -331,7 +363,7 @@ function advance(s) {
       s.turn = 0;
       listen(s);
       s.round++;
-      if (s.water > 0 && s.round >= sinks(s) && (s.round - sinks(s)) % WATER_EVERY === 0) { s.water--; say(s, 'water', { ring: s.water }); }
+      if (s.water > 0 && s.round >= sinks(s) && (s.round - sinks(s)) % WATER_EVERY === 0) { s.water--; for (const k in s.rooms) if (flooded(s, k)) delete s.rooms[k].trap; say(s, 'water', { ring: s.water }); }
       // Once the Landing itself has flooded, each round hurts more, so no race can go on for ever.
       else if (s.water === 0) s.under = (s.under ?? 0) + 1;
       if (!inRuin(s).length) return finish(s);
@@ -354,7 +386,7 @@ export function scoreOf(p) {
   const b = {
     relic: out && p.relic ? p.relic.value : 0,
     pearls: out ? p.pearls : Math.floor(p.pearls / 2),
-    cards: all.reduce((t, id) => t + CARDS[id].glory, 0),
+    cards: Math.max(0, all.reduce((t, id) => t + CARDS[id].glory, 0) - (p.old ?? 0)), // only what you picked up in this race
     race: out ? RACE[p.place - 1] : 0,
   };
   return { ...b, total: b.relic + b.pearls + b.cards + b.race };

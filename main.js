@@ -1,9 +1,9 @@
-import { newGame, act, viewFor, passage, ring, price, parse, HOME, RADIUS, MAX_AIR, WATER_START, CATCH, WATER_WARNING, WATER_EVERY, waterIn, sinks } from './src/engine.js';
+import { newGame, act, viewFor, passage, ring, price, parse, HOME, sizeOf, MAX_AIR, WATER_START, CATCH, WATER_WARNING, WATER_EVERY, waterIn, sinks, flooded, trapBlock, trapsLeft, noiseOf } from './src/engine.js';
 import * as engine from './src/engine.js';
 import { botAct } from './src/bot.js';
 import { CARDS, cardLines } from './src/cards.js';
 import { seasonRun } from './season.js';
-import { COLORS, hex, room, thief, listener, gem, scene, sign } from './art.js';
+import { rattle, COLORS, hex, room, thief, listener, gem, scene, sign } from './art.js';
 
 const $ = id => document.getElementById(id);
 const esc = t => String(t).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -15,7 +15,7 @@ const still = matchMedia('(prefers-reduced-motion: reduce)');
 let game = null;     // full state, only for races against bots on this device
 let v = null;        // what this seat may see; everything on screen comes from it
 let ws = null, table = null, seat = store.get('hushwater-seat');
-let timer = 0, turned = 0, whole = null, warn = '', hurry = false;
+let timer = 0, turned = 0, whole = null, opening = false, warn = '', hurry = false;
 let seen = 0, wasMine = false; // what the big announcements have already covered
 const keepSeat = s => { seat = s; store.set('hushwater-seat', s); };
 
@@ -47,7 +47,7 @@ function begin(state) {
   game = state; v = null; enter(); show();
 }
 function enter() {
-  whole = wide(); warn = ''; hurry = false; seen = 0; wasMine = false; eye = null;
+  whole = wide(); opening = true; warn = ''; hurry = false; seen = 0; wasMine = false; eye = null;
   $('menu').hidden = true; $('game').hidden = false; $('pawns').innerHTML = ''; $('call').innerHTML = ''; $('shop').classList.remove('open');
   for (const d of document.querySelectorAll('dialog[open]')) d.close();
 }
@@ -63,6 +63,7 @@ const S = 100, at = k => { const [q, r] = parse(k); return [S * Math.sqrt(3) * (
 const tr = k => { const [x, y] = at(k); return `translate(${x.toFixed(1)} ${y.toFixed(1)})`; };
 const mine = () => v.turn === v.me && !v.over && v.players[v.me].status === 'in';
 
+const canSet = (p, my) => my && !v.pending && !trapBlock(v, p);
 const stat = (k, n, word, cls = '') => `<span class="stat ${cls}">${sign(k)}<b>${n}</b><i>${word}</i></span>`;
 function draw() {
   const p = v.players[v.me], my = mine(), focus = document.activeElement?.closest?.('#game [data-play],#game [data-buy],#game [data-do],#game [data-spin],#game [data-dir]');
@@ -79,13 +80,14 @@ function draw() {
   if (my && v.pending) b.push('<button class="go" data-spin>Turn room</button><button class="go hot" data-keep>Keep it</button>');
   else if (my) {
     if (v.relics[p.at] && !p.relic) deed.push('<button class="go hot" data-do="take">Take the relic</button>');
-    if (here.kind === 'chest' && !here.used) deed.push(`<button class="go hot" data-do="open"${p.steps ? '' : ' disabled'}>${p.steps ? 'Open the chest' : 'Chest: needs a step'}</button>`);
+    if (here.kind === 'chest' && !here.used) deed.push(`<button class="go hot" data-do="open"${p.steps || flooded(v, p.at) ? '' : ' disabled'}>${flooded(v, p.at) ? 'Open the floating chest' : p.steps ? 'Open the chest' : 'Chest: needs a step'}</button>`);
     if (p.at === HOME && p.relic) deed.push('<button class="go hot" data-do="leave">Get out</button>');
     if (p.hand.length > 1) b.push('<button class="go" data-all>Play all</button>');
     b.push(market, `<button class="go${p.hand.length || reach || deed.length ? '' : ' hot'}" data-do="end">End turn</button>`);
   } else if (v.over) b.push('<button class="go hot" data-results>Results</button>');
   else b.push(market, game && !hurry ? '<button class="go" data-hurry>Skip ahead</button>' : '');
   $('deed').innerHTML = deed.join('');
+  $('snare').innerHTML = canSet(p, my) ? `<button class="plain" data-do="trap" aria-label="Set a rattle in this room, 1 step, ${trapsLeft(p)} left">${sign('rattle')}<span>Set rattle<small>1 step, ${trapsLeft(p)} left</small></span></button>` : '';
   const turn = v.players[v.turn];
   $('bar').innerHTML = `<span class="steps">${my ? many(p.steps, 'step') : v.over ? 'Race over' : `<i style="--c:${COLORS[turn.seat]}"></i>${esc(turn.name)}`}<small id="clock"></small></span>${b.join('')}`; tick();
   $('hand').innerHTML = p.hand.map((id, i) => card(id, `data-play="${i}"`, my && !v.pending)).join('') || `<p>${p.status === 'escaped' ? 'You are out, with your relic. Watch the others race the water.' : p.status === 'lost' ? 'You ran out of air. Watch how the others do.' : my ? 'Every card played. Walk, buy a card, or end your turn.' : ''}</p>`;
@@ -109,7 +111,7 @@ const card = (id, attr, on, sale) => {
   return `<button class="card${id === 'jitters' ? ' dull' : ''}${sale && c.dare ? ' dare' : ''}" style="--k:${tint}" ${attr}${on ? '' : ' disabled'}><span class="top">${sign(k)}<span>${esc(c.name)}</span>${c.crew ? '<em>Crew</em>' : ''}</span><ul>${cardLines(id).map(l => `<li>${esc(l)}</li>`).join('')}</ul>${sale ? `<span class="cost">${c.dare ? `<span class="tag">${on ? 'Dare: claim it' : 'Dare'}</span>` : `<span${sale.short ? ' class="short"' : ''}>${many(sale.cost, 'pearl')}</span>`}${c.grab ? '<span class="tag">Use now</span>' : ''}${c.glory ? `<span>${many(c.glory, 'point')}</span>` : ''}</span>` : ''}</button>`;
 };
 
-const DEPTH = ['#114a53', '#114a53', '#10454e', '#0f4049', '#0d3a43', '#0c343c'];
+const DEPTH = ['#114a53', '#114a53', '#10454e', '#0f4049', '#0d3a43', '#0c343c', '#0b2f37', '#0a2a32', '#09262d'];
 let eye = null, roll = 0; // where the camera is: x, y, width, height
 function lookAt(to) {
   cancelAnimationFrame(roll); const from = eye, t0 = performance.now(), set = b => { eye = b; $('board').setAttribute('viewBox', b.map(n => n.toFixed(1)).join(' ')); };
@@ -121,28 +123,35 @@ function lookAt(to) {
 /** Draws the ruin and returns how many rooms you can step into. */
 function drawRuin(p, my) {
   const box = $('ruin').getBoundingClientRect(), ratio = Math.max(1, box.width) / Math.max(1, box.height);
-  let cx = 0, cy = 0, h = S * 17.6, w = S * 19.6;
+  const size = sizeOf(v); let cx = 0, cy = 0, h = S * (3 * size + 2.6), w = S * (Math.sqrt(3) * (2 * size + 1) + .55);
   if (!whole) { const f = p.status === 'in' ? p.at : v.players.find(x => x.status === 'in')?.at ?? HOME; [cx, cy] = at(f); w = S * 7.4; h = S * 6.4; }
-  if (w / h < ratio) w = h * ratio; else h = w / ratio;
+  if (whole) { // leave room for the news at the bottom, and on a low screen for the signs at the top
+    const top = box.height < 400 ? 46 : 0, low = 34, u = Math.max(w / Math.max(1, box.width), h / Math.max(1, box.height - top - low));
+    w = u * Math.max(1, box.width); h = u * Math.max(1, box.height); cy = u * (low - top) / 2;
+  } else if (w / h < ratio) w = h * ratio; else h = w / ratio;
   const u = w / Math.max(1, box.width), tiny = S * 1.73 / u < 44; // rooms too small to tap: a tap brings you closer instead
+  if (opening) { opening = false; if (whole && tiny) { whole = false; return drawRuin(p, my); } } // a deep ruin starts close up
   $('board').classList.toggle('tiny', tiny);
 
   let o = '';
-  for (let q = -RADIUS; q <= RADIUS; q++) for (let r = -RADIUS; r <= RADIUS; r++) {
-    const k = `${q},${r}`; if (ring(k) > RADIUS || v.rooms[k]) continue;
-    o += `<polygon transform="${tr(k)}" points="${hex(94)}" fill="${ring(k) >= v.water ? '#1689a0' : DEPTH[ring(k)] ?? '#0c363e'}" stroke="#1b6670" stroke-width="3"/>`;
+  for (let q = -size; q <= size; q++) for (let r = -size; r <= size; r++) {
+    const k = `${q},${r}`; if (ring(k) > size || v.rooms[k]) continue;
+    o += `<polygon transform="${tr(k)}" points="${hex(94)}" fill="${ring(k) >= v.water ? '#1689a0' : DEPTH[ring(k)] ?? '#09262d'}" stroke="#1b6670" stroke-width="3"/>`;
   }
   const busy = k => v.players.some(t => t.status === 'in' && t.at === k), wet = k => ring(k) >= v.water;
   for (const [k, r] of Object.entries(v.rooms)) o += `<g transform="${tr(k)}">${room(r, wet(k), busy(k))}</g>`;
   if (v.pending) { const opts = v.pending.options; turned %= opts.length; o += `<g transform="${tr(v.pending.at)}"${my && !tiny ? ' class="can" data-spin' : ''}>${room({ ...v.pending, doors: opts[my ? turned : 0] })}<polygon class="spot" points="${hex(92)}" fill="none" stroke="#ff7fc4" stroke-width="10"/></g>`; }
-  for (const r of Object.values(v.relics)) o += `<g transform="${tr(r.at)}">${v.rooms[r.at] ? '' : '<circle r="56" fill="#ff7fc4" opacity=".2"/>'}<g transform="translate(0 ${busy(r.at) ? -30 : -8})">${gem(r.value)}${r.under?.length ? `<text x="34" y="-14" font-family="Rakkas,serif" font-size="30" fill="#fff" stroke="#3b0d28" stroke-width="6" paint-order="stroke">+${r.under.length}</text>` : ''}</g></g>`;
-  let marks = '', reach = 0;
+  for (const r of Object.values(v.relics)) o += `<g transform="${tr(r.at)}">${v.rooms[r.at] ? '' : '<circle r="56" fill="#ff7fc4" opacity=".2"/>'}<g transform="translate(0 ${busy(r.at) ? -30 : v.rooms[r.at]?.trap === undefined ? -8 : -20})${tiny ? ' scale(1.5)' : ''}">${gem(r.value)}${r.under?.length ? `<text x="34" y="-14" font-family="Rakkas,serif" font-size="30" fill="#fff" stroke="#3b0d28" stroke-width="6" paint-order="stroke">+${r.under.length}</text>` : ''}</g></g>`;
+  const traps = Object.entries(v.rooms).filter(([, r]) => r.trap !== undefined).map(([k, r]) => `<g transform="${tr(k)}">${rattle(COLORS[r.trap], r.trap === v.me, tiny ? Math.min(2.3, .34 * u) : 1)}</g>`).join('');
+  let marks = '', badges = '', reach = 0;
   if (my && !v.pending) for (let d = 0; d < 6; d++) {
     const w = passage(v, p.at, d, p.slip); if (!w || w.cost > p.steps) continue;
     reach++;
-    const why = `${w.fresh ? 'Open a new room' : 'Move'}${w.wall ? ' through the wall' : ''}, ${many(w.cost, 'step')}${w.noise ? `, ${w.noise} noise` : ''}`;
+    const trap = (v.rooms[w.to]?.trap ?? v.me) !== v.me, loudness = noiseOf(v, p, w);
+    const why = `${w.fresh ? 'Open a new room' : 'Move'}${w.wall ? ' through the wall' : ''}, ${many(w.cost, 'step')}${loudness ? `, ${loudness} noise` : ''}${trap ? `, sets off ${esc(v.players[v.rooms[w.to].trap].name)}'s rattle` : ''}`;
     o += `<g class="can"${tiny ? '' : ` data-dir="${d}" role="button" tabindex="0" aria-label="${why}"`} transform="${tr(w.to)}"><title>${why}</title><polygon points="${hex(94)}" fill="#0000"/><polygon class="spot" points="${hex(86)}" fill="none" stroke="${w.wall ? '#ffb199' : '#fff'}" stroke-width="8"${w.wall ? ' stroke-dasharray="18 14"' : ''}/></g>`;
-    if (!tiny) marks += `<g transform="${tr(w.to)} translate(0 -62) scale(${Math.max(1, .42 * u).toFixed(2)})"><rect x="${w.noise ? -46 : -23}" y="-21" width="${w.noise ? 92 : 46}" height="42" rx="12" fill="#08262c" stroke="#e2d3bd" stroke-width="2"/><text x="${w.noise ? -24 : 0}" text-anchor="middle" y="11" font-family="Rakkas,Georgia,serif" font-size="34" fill="#fff">${w.cost}</text>${w.noise ? `<g color="#ff9ad0">${sign('noise', 'x="-9" y="-12" width="24" height="24"')}</g><text x="29" text-anchor="middle" y="11" font-family="Rakkas,Georgia,serif" font-size="34" fill="#ff9ad0">${w.noise}</text>` : ''}</g>`;
+    const ink = trap ? '#3b0d28' : '#ff9ad0'; // a rattle fills the noise half of the badge, so nobody walks into one unwarned
+    if (!tiny) badges += `<g transform="${tr(w.to)} translate(0 -62) scale(${Math.max(1, .42 * u).toFixed(2)})"><rect x="${loudness ? -46 : -23}" y="-21" width="${loudness ? 92 : 46}" height="42" rx="12" fill="#08262c" stroke="#e2d3bd" stroke-width="2"/>${trap ? '<path d="M-6-21H34a12 12 0 0 1 12 12V9a12 12 0 0 1-12 12H-6Z" fill="#ff7fc4"/>' : ''}<text x="${loudness ? -25 : 0}" text-anchor="middle" y="11" font-family="Rakkas,Georgia,serif" font-size="34" fill="#fff">${w.cost}</text>${loudness ? `<g color="${ink}">${sign(trap ? 'rattle' : 'noise', 'x="-6" y="-12" width="24" height="24"')}</g><text x="31" text-anchor="middle" y="11" font-family="Rakkas,Georgia,serif" font-size="34" fill="${ink}">${loudness}</text>` : ''}</g>`;
   }
   $('rooms').innerHTML = o;
   // Pawns stay in the page so they glide between rooms.
@@ -162,11 +171,12 @@ function drawRuin(p, my) {
     for (const [k, art, c, n] of far) {
       const [x, y] = at(k), dx = x - cx, dy = y - cy, rx = w / 2 - pad.x, ry = h / 2 - (dy < 0 ? pad.top : pad.low);
       const f = Math.max(Math.abs(dx) / rx, Math.abs(dy) / ry); if (f <= 1 || (Math.abs(dx) < w / 2 - 6 * u && dy > 62 * u - h / 2 && dy < h / 2 - 8 * u)) continue;
+      const px = dx / f, py = dy / f, under = canSet(p, my) && px > w / 2 - 162 * u && py < 124 * u - h / 2; // step out from behind the rattle button
       const a = Math.atan2(dy, dx) * 180 / Math.PI;
-      marks += `<g transform="translate(${(cx + dx / f).toFixed(1)} ${(cy + dy / f).toFixed(1)}) scale(${(u * .72).toFixed(2)})"><path transform="rotate(${a.toFixed(0)})" d="M22-11L35 0L22 11Z" fill="${c}"/><circle r="24" fill="#08262c" stroke="${c}" stroke-width="3"/>${art}${n ? `<text text-anchor="middle" y="21" font-family="Rakkas,Georgia,serif" font-size="21" fill="#fff" stroke="#3b0d28" stroke-width="5" paint-order="stroke">${n}</text>` : ''}</g>`;
+      marks += `<g transform="translate(${(cx + px).toFixed(1)} ${(cy + (under ? 124 * u - h / 2 : py)).toFixed(1)}) scale(${(u * .72).toFixed(2)})"><path transform="rotate(${a.toFixed(0)})" d="M22-11L35 0L22 11Z" fill="${c}"/><circle r="24" fill="#08262c" stroke="${c}" stroke-width="3"/>${art}${n ? `<text text-anchor="middle" y="21" font-family="Rakkas,Georgia,serif" font-size="21" fill="#fff" stroke="#3b0d28" stroke-width="5" paint-order="stroke">${n}</text>` : ''}</g>`;
     }
   }
-  $('marks').innerHTML = marks;
+  $('marks').innerHTML = traps + marks + badges; // over the pawns, so a thief never hides a rattle
   lookAt([cx - w / 2, cy - h / 2, w, h]);
   return reach;
 }
@@ -186,7 +196,10 @@ function line(e) {
     case 'hurt': return e.why === 'water' ? `${who} swallowed water: ${e.n} air lost` : `The Listener caught ${you ? 'you' : who}: ${e.n} air lost`;
     case 'lost': return `${who} ran out of air`;
     case 'escaped': return `${who} got out!${e.place === 1 && v.round < sinks(v) ? ` The water starts rising in ${many(waterIn(v), 'round')}.` : ''}`;
+    case 'hidden': return `The Listener lost ${you ? 'you' : who} in the water`;
     case 'hunt': return `The Listener is hunting ${you ? 'you' : who}`;
+    case 'trap': return you ? 'You set a rattle. The next rival in here makes noise.' : `${who} set a rattle`;
+    case 'sprung': return `${who} set off ${e.by === v.me ? 'your' : `${v.players[e.by].name}'s`} rattle: ${e.n} noise`;
     case 'cavein': return 'Part of the ruin has caved in';
     case 'dare': return `${who} met a dare: ${CARDS[e.card]?.name ?? 'a card'}`;
     case 'grab': return `${who} grabbed ${CARDS[e.card]?.name ?? 'a card'} and used it at once`;
@@ -197,12 +210,14 @@ function line(e) {
   }
 }
 const BIG = ['hurt', 'lost', 'relic', 'escaped', 'wake', 'water'];
-const DONE = ['play', 'buy', 'move', 'found', 'pearls', 'chest', 'chimes', 'spring', 'relic', 'dare', 'grab'];
-const loud = e => BIG.includes(e.type) || (e.type === 'hunt' && e.seat === v.me);
+const DONE = ['play', 'buy', 'move', 'found', 'pearls', 'chest', 'chimes', 'spring', 'relic', 'dare', 'grab', 'trap', 'sprung'];
+const ours = e => e.type === 'sprung' && (e.seat === v.me || e.by === v.me); // a rattle you set, or walked into
+const loud = e => BIG.includes(e.type) || ((e.type === 'hunt' || e.type === 'hidden') && e.seat === v.me) || ours(e);
 function drawNews(p, my) {
   // Runs of the same thing become one line: "Mags played Wade x2, Loose Change".
   const all = [];
   for (const e of v.log) {
+    if (e.type === 'move' && all.at(-1)?.type === 'sprung' && all.at(-1).seat === e.seat) continue; // the rattle already says they moved
     const last = all.at(-1), same = last && last.type === e.type && last.seat === e.seat;
     if (e.type === 'play') {
       if (!same) { all.push({ ...e, cards: [[e.card, 1]] }); continue; }
@@ -214,8 +229,8 @@ function drawNews(p, my) {
   const mark = all.findLastIndex(e => e.seat === v.me && DONE.includes(e.type)), since = all.slice(mark + 1);
   let pick = since.length ? since.filter((e, i) => loud(e) || i >= since.length - 2).slice(-3) : all.slice(-1);
   const tip = warn || (my && v.pending ? `You found ${KIND[v.pending.kind] ?? 'a room'}. Which way should it face?`
-    : my && ring(p.at) >= v.water && !p.swim ? 'You are standing in the water. Get out before your turn ends.' : '');
-  if (tip) pick = pick.filter(loud).slice(-1);
+    : my && flooded(v, p.at) ? `The Listener can't hear you in the water.${p.swim && !v.under ? '' : ' End your turn here and you lose air.'}` : '');
+  if (tip) pick = pick.filter(e => loud(e) || (e.type === 'chest' && e.seat === v.me)).slice(-1);
   const rows = pick.map(e => `<p class="${loud(e) ? 'loud' : ''}">${esc(line(e))}</p>`);
   if (tip) rows.push(`<p class="tip">${esc(tip)}</p>`);
   $('news').innerHTML = rows.join('');
@@ -224,12 +239,13 @@ function drawNews(p, my) {
 let calling = 0;
 function announce(my) { // big words over the ruin for the moments nobody should miss
   const top = v.log.at(-1)?.id ?? 0, first = !seen; if (top < seen) seen = 0;
-  const news = first ? [] : v.log.filter(e => e.id > seen && BIG.includes(e.type)), yours = my && !wasMine;
+  const news = first ? [] : v.log.filter(e => e.id > seen && (BIG.includes(e.type) || ours(e))), yours = my && !wasMine;
   seen = top; wasMine = my;
   if (v.over || (!news.length && !yours)) return;
   const bite = news.filter(e => e.type === 'hurt' && e.seat === v.me).reduce((t, e) => t + e.n, 0);
-  const said = news.map(line), title = bite ? `${bite} air lost` : yours ? 'Your turn' : said.shift().replace(/! .*|\. .*/, '');
-  $('call').innerHTML = `<div class="${bite ? 'ouch' : ''}"><strong>${esc(title)}</strong>${said.slice(-3).map(t => `<span>${esc(t)}</span>`).join('')}</div>`;
+  const said = news.map(line), snap = news.find(e => e.type === 'sprung');
+  const title = bite ? `${bite} air lost` : snap ? (snap.seat === v.me ? 'It was a rattle!' : 'Your rattle went off') : yours ? 'Your turn' : said.shift().replace(/! .*|\. .*/, '');
+  $('call').innerHTML = `<div class="${bite || snap?.seat === v.me ? 'ouch' : ''}"><strong>${esc(title)}</strong>${said.slice(-3).map(t => `<span>${esc(t)}</span>`).join('')}</div>`;
   clearTimeout(calling); calling = setTimeout(() => { $('call').innerHTML = ''; }, 1400 + said.length * 800);
 }
 function finish() {
@@ -255,7 +271,7 @@ document.addEventListener('click', e => {
   if (!t) return;
   const d = t.dataset; $('call').innerHTML = '';
   if (d.bots) race(+d.bots);
-  else if ('help' in d) $('help').showModal();
+  else if ('help' in d) { $('help').showModal(); $('help').scrollTop = 0; } // focus lands on the button at the bottom
   else if ('close' in d) t.closest('dialog').close();
   else if ('again' in d) game ? race(v.players.length - 1) : tellHost({ t: 'start' });
   else if ('season' in d) { leave(); run.open(); }

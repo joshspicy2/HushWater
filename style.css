@@ -5,7 +5,8 @@ body{margin:0;background:var(--deep);color:var(--foam);font:500 17px/1.4 "Alegre
 h1,h2{font-family:Rakkas,Georgia,serif;font-weight:400;line-height:1;margin:0;text-wrap:balance}
 p{margin:0}button,input{font:inherit;color:inherit}
 button{cursor:pointer;min-height:44px;min-width:44px;border:0;border-radius:10px;padding:0 16px;touch-action:manipulation;-webkit-tap-highlight-color:#0000}
-button:focus-visible,input:focus-visible,.can:focus-visible{outline:3px solid var(--relic);outline-offset:2px}
+button:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid var(--relic);outline-offset:2px}
+.can:focus{outline:0}.can:focus-visible .spot{stroke:var(--relic);stroke-width:16}
 .go{background:var(--stone);color:var(--ink);font-weight:800;box-shadow:inset 0 -3px #0003}
 .go:active:not(:disabled){box-shadow:none;transform:translateY(1px)}
 .go:disabled{background:#8d8a7e;cursor:default}
@@ -51,6 +52,9 @@ input{background:#fff;color:var(--ink);border:0;border-radius:10px;min-height:44
 #tide{position:absolute;top:8px;left:8px;font-size:15px;line-height:1.2;background:#08262ce0;padding:6px 11px;border-radius:10px;max-width:calc(100% - 204px);pointer-events:none}
 #tide b{display:block;font:400 20px/1 Rakkas,Georgia,serif;color:var(--stone)}#tide.soon{background:#0c6f84f0}
 #tools{position:absolute;top:8px;right:8px;display:flex;gap:6px}#tools button{font-size:16px;padding:0 12px}
+/* setting a rattle is a side job, so it keeps to the corner, away from Take, Open and Get out */
+#snare{position:absolute;top:60px;right:8px}#snare button{display:flex;align-items:center;gap:8px;padding:4px 12px 4px 10px;font-size:16px;line-height:1.1;text-align:left}#snare .sign{width:22px;height:22px;color:var(--stone)}#snare small{display:block;font-size:14px;font-weight:500;color:var(--dim)}
+#ruin:has(#call>div) #snare{visibility:hidden}
 #low{position:absolute;inset:auto 8px 8px;display:grid;gap:8px;justify-items:center;pointer-events:none}
 #deed{display:flex;gap:8px}#deed button{pointer-events:auto;font-size:19px;min-height:50px;padding:0 22px;box-shadow:inset 0 -3px #0003,0 4px 14px #0007}
 #news{display:grid;gap:3px;justify-items:center;max-width:100%}
@@ -64,7 +68,7 @@ input{background:#fff;color:var(--ink);border:0;border-radius:10px;min-height:44
 #ruin:has(#call>div) #news .loud{display:none}
 .can{cursor:pointer}.can .spot{animation:glow 1.3s ease-in-out infinite alternate}@keyframes glow{from{opacity:.55}to{opacity:1}}
 #pawns>g{transition:transform .38s ease-out}
-#pawns .bob{animation:bob 1.6s ease-in-out infinite alternate}@keyframes bob{to{transform:translateY(-3px)}}
+#pawns .bob,#rooms .bob{animation:bob 1.6s ease-in-out infinite alternate}@keyframes bob{to{transform:translateY(-3px)}}
 
 /* hand */
 #clock{font:700 16px/1 "Alegreya Sans",system-ui,sans-serif;color:var(--relic);margin-left:8px;font-variant-numeric:tabular-nums}#clock:empty{display:none}
@@ -82,6 +86,7 @@ footer{background:var(--night);padding:8px 0 max(6px,env(safe-area-inset-bottom)
 @media(hover:hover){.card:not(:disabled):hover{transform:translateY(-4px);background:#fff8ea}}.card:not(:disabled):active{transform:scale(.97)}
 
 .top em{margin-left:auto;font:700 13px/1 "Alegreya Sans",system-ui,sans-serif;background:#fff3;border-radius:5px;padding:3px 5px}
+#hand .top em{display:none} /* too narrow for it, and the card says Crew below */
 .tag{background:var(--ink);color:var(--foam);border-radius:6px;padding:1px 7px}.cost{flex-wrap:wrap}
 .dare:not(:disabled){outline:4px solid var(--relic);outline-offset:-4px}.dare:not(:disabled) .tag{background:var(--relic);color:var(--ink)}
 .card.dull,.card.dull:disabled{background:#a9a69c}
@@ -93,6 +98,7 @@ footer{background:var(--night);padding:8px 0 max(6px,env(safe-area-inset-bottom)
 
 /* dialogs */
 dialog{border:0;border-radius:16px;background:var(--stone);color:var(--ink);width:min(540px,calc(100vw - 24px));max-width:none;max-height:calc(100dvh - 24px);overflow-y:auto;padding:22px;line-height:1.35}dialog::backdrop{background:#04181cd0}
+summary{min-height:44px;display:flex;align-items:center;font-weight:800;cursor:pointer;margin-bottom:10px;text-decoration:underline;text-underline-offset:4px}summary::-webkit-details-marker{display:none}summary::after{content:"+";margin-left:8px;font-size:22px;line-height:1}[open]>summary::after{content:"\2212"}
 dialog h2{font-size:38px;margin-bottom:12px}dialog p{margin-bottom:10px}dialog .go{background:var(--deep);color:var(--foam)}dialog .go.hot{background:var(--relic);color:var(--ink)}
 @media(hover:hover){dialog .go:not(:disabled):hover{background:var(--water)}dialog .go.hot:not(:disabled):hover{background:#ff9ad0}}
 #rest,#moved{width:min(380px,calc(100vw - 24px))}.stack{display:grid;gap:10px;margin-top:14px}
@@ -112,9 +118,10 @@ footer{display:grid;grid-template:1fr auto/124px minmax(0,1fr) 132px;padding:8px
 /* a phone on its side: the ruin on the left, cards on the right */
 @media(max-height:500px) and (max-width:899px) and (orientation:landscape){
 #menu{grid-template:1fr/1fr 1.1fr}.pitch{padding:20px 24px}.pitch h1{font-size:54px}
-#game{grid-template:auto minmax(0,1fr)/minmax(0,1fr) 348px}#thieves{grid-column:1/-1}
+#game{grid-template:auto minmax(0,1fr)/minmax(0,1fr) 364px}#thieves{grid-column:1/-1}
 .thief,.n4 .thief{min-height:60px;padding:3px 10px 4px}.air{margin:2px 0 3px}.air i{height:5px}
 #shop.open{left:auto;width:min(560px,100vw)}#row .card{min-height:0;height:228px;overflow-y:auto}
-#bar button{padding:0 11px}#hand{height:calc(100% - 84px);align-items:stretch}#hand>.card{flex-basis:118px;min-height:150px;align-self:start}
-#call{top:58px}#call strong{font-size:27px}#end{padding:14px 22px}#end>svg{width:64px}#end table{margin:6px 0 10px}#end td,#end th{padding-block:4px}}
+#bar button{padding:0 9px}#bar .steps{font-size:21px}#hand{height:calc(100% - 84px);align-items:stretch}#hand>.card{flex-basis:118px;min-height:150px;align-self:start}
+#deed{position:fixed;right:8px;bottom:8px;width:348px;justify-content:center}#game:has(#deed button) #hand{height:calc(100% - 140px)}
+#tide{font-size:14px;padding:4px 9px}#tide b{font-size:17px}#call{top:58px}#call strong{font-size:27px}#end{padding:14px 22px}#end>svg{width:64px}#end table{margin:6px 0 10px}#end td,#end th{padding-block:4px}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}#ruin:has(.ouch)::after{opacity:.6}}

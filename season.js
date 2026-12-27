@@ -1,7 +1,7 @@
 // The Dry Room: the screen between the races of a season, and the season's row in the menu.
 // The rules are in src/season.js. This file draws, listens and remembers.
 import { CARDS, STARTERS, cardLines } from './src/cards.js';
-import { RACES, MAX_CHANGES, PERKS, newSeason, startRace, recordRace, leaveHideout, reviveSeason, standings, changesLeft, deckOf, refusal, belongs } from './src/season.js';
+import { RACES, MIN_DECK, MAX_DECK, DEPTHS, PERKS, newSeason, startRace, recordRace, leaveHideout, reviveSeason, standings, refusal, sorted, sizeProblem, belongs } from './src/season.js';
 import { COLORS, sign, thief } from './art.js';
 
 const SEASON = 'hushwater-season', RACE = 'hushwater-season-race', RIVALS = ['Mags', 'Old Finch', 'Pipkin'];
@@ -25,7 +25,7 @@ const look = c => c.pearl ? ['pearl', '#8a4a74'] : c.shove || c.rivals || c.toss
 const GIVES = { pearls: ['pearl', '#8a4a74'], quiet: ['hush', '#2f6b4f'], steps: ['step', '#22616e'], cards: ['deck', '#4d4a7a'] };
 const perkOf = id => PERKS.find(p => p.id === id);
 const nameOf = o => o.type === 'perk' ? perkOf(o.id).name : CARDS[o.id].name;
-const KIND = { add: 'Add to your deck', drop: 'Leave one behind', perk: 'Next race only' };
+const KIND = { add: 'Add to your deck', perk: 'Next race only' };
 
 function offer(t, picks, i) {
   const o = t.offers[i], on = picks.includes(i), why = on ? '' : refusal(t, picks, i);
@@ -33,7 +33,7 @@ function offer(t, picks, i) {
   const lines = o.type === 'perk' ? [perkOf(o.id).text] : cardLines(o.id);
   return `<button type="button" class="card s-offer s-${o.type}" style="--k:${tint}" data-offer="${i}" aria-pressed="${on}"${why ? ' disabled' : ''}><span class="s-kind">${on ? 'Picked' : KIND[o.type]}</span><span class="top">${sign(k)}<span>${esc(nameOf(o))}</span>${o.type !== 'perk' && CARDS[o.id].crew ? '<em>Crew</em>' : ''}</span><ul>${lines.map(l => `<li>${esc(l)}</li>`).join('')}</ul><span class="cost"><span>${many(o.price, 'drip')}</span>${why ? `<span class="short">${esc(why)}</span>` : o.type === 'add' && CARDS[o.id].glory ? `<span>${many(CARDS[o.id].glory, 'point')}</span>` : ''}</span></button>`;
 }
-const chip = o => `<li class="s-${o.type}">${o.type === 'drop' ? 'Left behind ' : ''}${esc(nameOf(o))}</li>`;
+const chip = o => `<li class="s-${o.type}">${esc(nameOf(o))}</li>`;
 function table(s) {
   return `<table class="s-table"><thead><tr><th>Thief</th><th>Last race</th><th>Points</th></tr></thead><tbody>${standings(s).map(i => {
     const t = s.thieves[i], got = t.bot && s.phase === 'hideout' ? t.bought ?? [] : [];
@@ -44,20 +44,23 @@ function wrung(t) {
   const p = t.last.pay ?? {}, sum = Object.values(p).reduce((a, b) => a + b, 0);
   return `You came ${nth(t.last.place)}. Your coat wrung out <b>${many(sum, 'drip')}</b>: ${WHY.filter(([k]) => p[k]).map(([k, w]) => `${p[k]} ${w}`).join(', ')}.`;
 }
-function deckList(t, picks) {
-  const next = structuredClone(t); for (const i of picks) { const o = t.offers[i]; if (o.type === 'add') next.adds.push(o.id); if (o.type === 'drop') next.drops.push(o.id); }
-  const n = {}, deck = deckOf(next); for (const id of deck) n[id] = (n[id] ?? 0) + 1;
-  const own = id => !STARTERS.some(c => c.id === id);
-  return `<h2>Your starting deck <small>${many(deck.length, 'card')}</small></h2><ul class="s-deck">${Object.entries(n).map(([id, k]) => `<li${own(id) ? ' class="new"' : ''}>${esc(CARDS[id].name)}${k > 1 ? ` &times;${k}` : ''}</li>`).join('')}</ul>`;
+const isStarter = id => STARTERS.some(c => c.id === id);
+/** Your whole deck, one row for each kind of card, with buttons to throw copies out and take them back. */
+function satchel(t, trash) {
+  const n = {}, out = {}, fresh = {}, add = (o, ids) => { for (const id of ids) o[id] = (o[id] ?? 0) + 1; }; add(n, t.deck); add(out, trash); add(fresh, t.fresh);
+  const rows = Object.keys(n).sort((a, b) => !!fresh[b] - !!fresh[a] || isStarter(a) - isStarter(b) || CARDS[a].name.localeCompare(CARDS[b].name));
+  return `<ul class="s-sort">${rows.map(id => {
+    const c = CARDS[id], [k, tint] = look(c), keep = n[id] - (out[id] ?? 0);
+    return `<li class="${keep ? '' : 's-out'}" style="--k:${tint}">${sign(k)}<div><b>${esc(c.name)}</b>${fresh[id] ? '<em>New</em>' : ''}<small>${esc(cardLines(id).join('. '))}</small></div><div class="s-step"><button type="button" data-out="${id}" aria-label="Trash one ${esc(c.name)}"${keep ? '' : ' disabled'}>&minus;</button><span aria-label="Keeping ${keep} of ${n[id]}">${keep}<small>/${n[id]}</small></span><button type="button" data-back-in="${id}" aria-label="Keep one more ${esc(c.name)}"${out[id] ? '' : ' disabled'}>+</button></div></li>`; }).join('')}</ul>`;
 }
 
 /**
  * Draws the season's screen into `container`.
- * onRace(picks) sets off for the next race with the picked offers; onMenu() leaves; onNew(bots) starts another season.
- * Nothing is spent until onRace, so every pick can be taken back. Returns { destroy }.
+ * onRace(picks, trash) sets off for the next race with the picked offers, without the trashed cards; onMenu() leaves; onNew(bots) starts another season.
+ * Nothing is spent or thrown out until onRace, so all of it can be taken back. Returns { destroy }.
  */
 export function mount(container, { season, onRace, onMenu, onNew }) {
-  let picks = [];
+  let picks = [], trash = [];
   const me = season.thieves[0], done = season.phase === 'done', stop = new AbortController();
   const order = standings(season), first = order[0], shop = season.phase === 'hideout';
   const title = !done ? 'The Dry Room' : first === 0 ? 'You won the season' : `${season.thieves[first].name} won the season`;
@@ -65,23 +68,29 @@ export function mount(container, { season, onRace, onMenu, onNew }) {
     : shop ? wrung(me) : `Race ${season.race} of ${RACES} is next.`;
   container.innerHTML = `<div class="s-top${done ? ' s-done' : ''}">${done ? `<svg viewBox="-46 -42 92 78" aria-hidden="true">${thief(COLORS[first], true)}</svg>` : coats(season.thieves)}</div>
   <div class="s-page"><section class="s-side"><p class="s-count">${done ? 'Season over' : shop ? `Race ${season.race} of ${RACES} is over` : 'Season'}</p><h1 tabindex="-1">${esc(title)}</h1><p>${intro}</p>${table(season)}
-    ${shop ? `<p class="s-note">${season.race + 1 === RACES ? 'The next race is the last, and counts double.' : 'The last race counts double.'}</p>` : ''}</section>
-  ${shop ? '<section class="s-main"><h2 id="s-stall">The stall</h2><p>Pick what to take. Nothing is spent until you set off.</p><div class="s-offers" role="group" aria-labelledby="s-stall"></div><div class="s-mine"></div></section>' : ''}</div>
+    ${shop ? `<p class="s-note">${`${DEPTHS[season.race] > DEPTHS[season.race - 1] ? 'The next ruin goes deeper. ' : ''}${season.race + 1 === RACES ? 'It is the last race, and counts double.' : 'The last race counts double.'}`}</p>` : ''}</section>
+  ${shop ? '<section class="s-main"><h2>Your satchel</h2><p class="s-size"></p><div class="s-mine"></div><h2 id="s-stall">The stall</h2><p>Spend your drips. Nothing is final until you set off.</p><div class="s-offers" role="group" aria-labelledby="s-stall"></div></section>' : ''}</div>
   <div class="s-bar"><p class="s-purse" role="status"></p><button type="button" class="plain" data-s-menu>Menu</button>${done ? '<button type="button" class="go hot" data-s-new>New season</button>' : `<button type="button" class="go hot" data-s-go>Start race ${season.race + (shop ? 1 : 0)}</button>`}</div>`;
   const at = q => container.querySelector(q);
   function draw() {
     if (!shop) return;
-    const spent = picks.reduce((n, i) => n + me.offers[i].price, 0), changed = picks.filter(i => me.offers[i].type !== 'perk').length;
+    const spent = picks.reduce((n, i) => n + me.offers[i].price, 0), size = sorted(me.deck, trash).length + picks.filter(i => me.offers[i].type === 'add').length, bad = sizeProblem(size);
     at('.s-offers').innerHTML = me.offers.map((_, i) => offer(me, picks, i)).join('');
-    at('.s-mine').innerHTML = deckList(me, picks);
-    at('.s-purse').innerHTML = `<b>${drip}${many(me.drips - spent, 'drip')}</b><span>${changesLeft(me) - changed} of ${MAX_CHANGES} deck changes left</span>`;
+    at('.s-mine').innerHTML = satchel(me, trash);
+    at('.s-size').innerHTML = `${me.last.out ? me.fresh.length ? `You got out with ${many(me.fresh.length, 'new card')}.` : 'You got out with the deck you took in.' : 'You ran out of air, so the cards you bought are still down there.'} Your satchel holds ${MIN_DECK} to ${MAX_DECK} cards. Trash what you don't want.`;
+    at('.s-purse').innerHTML = `<b>${drip}${many(me.drips - spent, 'drip')}</b><span${bad ? ' class="short"' : ''}>${bad || `${size} cards packed`}</span>`;
+    at('[data-s-go]').disabled = !!bad;
   }
   container.addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b || !container.contains(b)) return;
     if (b.dataset.offer) {
       const i = +b.dataset.offer; picks = picks.includes(i) ? picks.filter(k => k !== i) : [...picks, i];
       draw(); at(`[data-offer="${i}"]`)?.focus({ preventScroll: true });
-    } else if ('sGo' in b.dataset) onRace?.(picks);
+    } else if (b.dataset.out || b.dataset.backIn) {
+      const id = b.dataset.out ?? b.dataset.backIn, dir = b.dataset.out ? 'out' : 'back-in';
+      if (b.dataset.out) trash.push(id); else trash.splice(trash.indexOf(id), 1);
+      draw(); const same = at(`[data-${dir}="${id}"]`); (same?.disabled ? at(`[data-${dir === 'out' ? 'back-in' : 'out'}="${id}"]`) : same)?.focus({ preventScroll: true });
+    } else if ('sGo' in b.dataset) onRace?.(picks, trash);
     else if ('sNew' in b.dataset) onNew?.(season.thieves.length - 1);
     else if ('sMenu' in b.dataset) onMenu?.();
   }, { signal: stop.signal });
@@ -110,12 +119,12 @@ export function seasonRun({ page, row, screen, begin, toMenu }) {
     if (!season) return;
     if (season.phase === 'race') return go();
     close(); page.hidden = true; screen.hidden = false;
-    shown = mount(screen, { season, onRace: picks => { save(leaveHideout(season, picks)); go(); }, onMenu: toMenu, onNew: start });
+    shown = mount(screen, { season, onRace: (picks, trash) => { save(leaveHideout(season, picks, trash)); go(); }, onMenu: toMenu, onNew: start });
   }
   function refresh() {
     close(); const on = season && season.phase !== 'done', at = on && (season.phase === 'race' ? season.race : season.race + 1);
     row.innerHTML = on && !asking ? `<span>Your season, race ${at} of ${RACES}</span><button type="button" class="go" data-r="on">Continue the season</button><button type="button" class="plain" data-r="ask">Start over</button>`
-      : `<span>${on ? 'Drop this season and start again against' : `Or a season of ${RACES} races, where your deck changes as you go`}</span>${[1, 2, 3].map(n => `<button type="button" class="go" data-r="${n}" aria-label="Season against ${many(n, 'bot')}">${many(n, 'bot')}</button>`).join('')}${on ? '<button type="button" class="plain" data-r="back">Keep it</button>' : ''}`;
+      : `<span>${on ? 'Drop this season and start again against' : `Or a season of ${RACES} races, where the deck you escape with comes home`}</span>${[1, 2, 3].map(n => `<button type="button" class="go" data-r="${n}" aria-label="Season against ${many(n, 'bot')}">${many(n, 'bot')}</button>`).join('')}${on ? '<button type="button" class="plain" data-r="back">Keep it</button>' : ''}`;
   }
   row.addEventListener('click', e => {
     const r = e.target.closest('[data-r]')?.dataset.r; if (!r) return;
