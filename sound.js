@@ -56,8 +56,23 @@ export function createSound({ volume = .7 } = {}) {
 
   // ---- things that happen
   const PLAY = {
-    card: () => puff(2600, 900, .07, .13, { q: .8, echo: .1 }),
-    step: wetFeet => { for (const at of [0, .19]) wetFeet ? (puff(500, 1500, .16, .16, { at, q: .7 }), tone(230, 420, .08, .05, { at: at + .03 })) : (puff(420, 130, .07, .4, { at, q: .9 }), puff(2300, 1300, .03, .035, { at })); },
+    /** A card slapped on stone, then a hint of what it does. */
+    card: c => {
+      puff(3400, 1100, .08, .42, { q: .7, echo: .2 }); tone(190, 95, .09, .22, { echo: .2 }); if (!c) return; const at = .06;
+      if (c.step) puff(520, 240, .12, .3, { at });
+      if (c.pearl) tone(2050, 2040, .3, .075, { at, echo: .8 });
+      if (c.hush) puff(5200, 1400, .5, .13, { at, q: .5, attack: .08 });
+      if (c.air) puff(700, 1700, .45, .15, { at, attack: .2 });
+      if (c.draw) for (let i = 0; i < 4; i++) puff(3000 + i * 300, 1600, .035, .2, { at: at + i * .045 });
+      if (c.noise) puff(1300, 420, .22, .3, { at, q: 3 });
+      if (c.stay || c.next || c.slip) tone(392, 523, .5, .06, { at, type: 'triangle', echo: 1.2 });
+      if (c.shove || c.toss || c.rivals) tone(240, 480, .28, .1, { at, type: 'sawtooth', echo: .7 });
+    },
+    /** Turning a room: stone grinding round on stone. */
+    spin: () => { puff(260, 480, .42, .5, { q: 1.6, attack: .05 }); for (let i = 0; i < 7; i++) puff(rand(700, 1500), 500, .04, rand(.1, .24), { q: 3, at: .03 + i * .052 }); tone(88, 66, .12, .32, { at: .38 }); },
+    /** Letting it drop into place. */
+    settle: () => { tone(96, 40, .34, .6, { echo: .6 }); puff(900, 180, .3, .4, { type: 'lowpass' }); puff(2400, 1100, .12, .1, { at: .07 }); },
+    step: wetFeet => { for (const at of [0, .19]) wetFeet ? (puff(500, 1500, .18, .34, { at, q: .7 }), tone(230, 420, .09, .1, { at: at + .03 })) : (puff(420, 130, .08, .75, { at, q: .8 }), tone(120, 62, .07, .24, { at, echo: .2 }), puff(2300, 1300, .03, .1, { at })); tone(2900, 2880, .12, .014, { at: .1 }); },
     squeeze: () => { puff(300, 700, .5, .16, { q: 2, attack: .15 }); puff(1500, 500, .3, .07, { at: .2 }); },
     found: () => { puff(90, 210, 1, .5, { type: 'lowpass', attack: .25 }); puff(500, 1700, .55, .11, { at: .5, attack: .12 }); tone(70, 48, .4, .28, { at: .75 }); },
     pearls: (n = 2) => { for (let i = 0; i < Math.min(5, n); i++) { const p = rand(1700, 2500); tone(p, p * .995, .32, .065, { at: i * .085, echo: .8 }); tone(p * 2.76, p * 2.75, .13, .02, { at: i * .085 }); } },
@@ -83,11 +98,12 @@ export function createSound({ volume = .7 } = {}) {
   };
   const NAME = { play: 'card', buy: 'buy', grab: 'buy', caveins: 'cavein' }, BIG = ['relic', 'cavein', 'water', 'wake', 'hurt', 'escaped', 'lost', 'sprung'];
   /** Plays what just happened. news: log entries. wetAt(seat): is that thief standing in water? brief: only the big things. */
-  function hear(news, { wetAt = () => false, brief = false } = {}) {
-    if (!live()) return; let at = 0; const done = new Set();
+  function hear(news, { wetAt = () => false, cardOf = () => null, brief = false } = {}) {
+    if (!live()) return; let at = 0, slaps = 0; const done = new Set();
     for (const e of news) {
       if (brief && !BIG.includes(e.type)) continue;
       const name = e.type === 'move' ? (e.wall ? 'squeeze' : 'step') : e.type === 'hurt' ? (e.why === 'listener' ? 'caught' : 'gulp') : NAME[e.type] ?? e.type;
+      if (name === 'card') { if (slaps++ < 7) { const c = cardOf(e.card), wait = at; setTimeout(() => live() && PLAY.card(c), wait); at += 130; } continue; } // every card is heard, one after another
       if (!PLAY[name] || done.has(name) || done.size > 4) continue; done.add(name);
       const go = () => live() && PLAY[name](name === 'step' ? wetAt(e.seat) : e.n);
       const late = name === 'caught' ? 560 : at; late ? setTimeout(go, late) : go(); at += 140; // the pounce lands about half a second in

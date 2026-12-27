@@ -54,11 +54,14 @@ export function newGame({ players, seed = 1, size = RADIUS, alert = 1 }) {
     rng: seed | 0, round: 1, turn: 0, over: false, size, water: size + 1, alert, out: 0,
     rooms: { [HOME]: { doors: [0, 1, 2, 3, 4, 5], kind: 'landing' } },
     relics: {}, listener: null, pending: null, log: [], seq: 0,
-    stack: [], deck: [], row: [], players: [],
+    below: {}, deck: [], row: [], players: [],
   };
   const more = (size * (size + 1)) / (RADIUS * (RADIUS + 1)); // enough rooms for a bigger ruin
-  for (const [kind, k] of Object.entries(ROOMS)) for (let i = 0; i < Math.ceil(k * more); i++) s.stack.push({ kind, shape: int(s, SHAPES.length) });
-  shuffle(s, s.stack);
+  const stack = [];
+  for (const [kind, k] of Object.entries(ROOMS)) for (let i = 0; i < Math.ceil(k * more); i++) stack.push({ kind, shape: int(s, SHAPES.length) });
+  shuffle(s, stack);
+  // Every room is already down there in the dark. Lanterns show what kind it is from a little way off.
+  for (let q = -size; q <= size; q++) for (let r = -size; r <= size; r++) if (ring(key(q, r)) <= size && key(q, r) !== HOME) s.below[key(q, r)] = stack.pop();
   for (const c of MARKET) for (let i = 0; i < c.copies; i++) s.deck.push(c.id);
   shuffle(s, s.deck);
   s.row = s.deck.splice(0, 5);
@@ -66,7 +69,13 @@ export function newGame({ players, seed = 1, size = RADIUS, alert = 1 }) {
   const rim = ringPath(size), spin = rnd(s), many = players.length + 1;
   for (let i = 0; i < many; i++) {
     const k = rim[Math.floor(((spin + i / many) % 1) * rim.length)];
-    s.relics[k] = { value: 13 + (i % 3) * 2, at: k };
+    s.relics[k] = { value: 10 + (i % 3) * 2, at: k };
+  }
+  // And one lesser relic for each thief, a ring further in, for anyone willing to carry more.
+  const inner = ringPath(size - 1);
+  for (let i = 0; i < players.length; i++) {
+    const k = inner[Math.floor(((spin + (i + .5) / players.length) % 1) * inner.length)];
+    s.relics[k] = { value: 5 + (i % 2), at: k };
   }
   s.players = players.map((p, seat) => {
     const deck = ownDeck(p);
@@ -88,7 +97,7 @@ function addNoise(s, p, n) {
   if (n <= 0) return;
   const soaked = Math.min(p.quiet, n);
   p.quiet -= soaked; p.noise += n - soaked;
-  if (p.noise > NOISE_CAP) { p.noise = NOISE_CAP; caveIn(s, p); }
+  if (p.noise > NOISE_CAP) { p.noise = NOISE_CAP; if (!p.caved) { p.caved = 1; caveIn(s, p); } } // at most one a turn
 }
 /** Too much noise brings part of the ruin down: a doorway in or beside the thief's room becomes wall. The Landing never loses one. */
 function caveIn(s, p) {
@@ -109,7 +118,7 @@ function hurt(s, p, n, why) {
   p.air -= n; say(s, 'hurt', { seat: p.seat, n, why });
   if (p.air > 0) return;
   p.air = 0; p.status = 'lost';
-  if (p.relic) { dropRelic(s, p.at, p.relic.value); p.relic = null; }
+  if (p.relic) { for (const v of p.relic.all ?? [p.relic.value]) dropRelic(s, p.at, v); p.relic = null; }
   say(s, 'lost', { seat: p.seat });
 }
 function draw(s, p, n) {
@@ -163,6 +172,10 @@ function useCard(s, p, id) {
 }
 
 // ---- moving
+export const MAX_RELICS = 3, SIGHT = 2;
+/** How many relics a thief is carrying. */
+export const carried = p => p.relic ? p.relic.all?.length ?? 1 : 0;
+const clatter = p => Math.max(0, carried(p) - 1); // relics knock together: 1 noise a move for each one past the first
 /** Is there a way through side d without squeezing? */
 function passable(s, a, d) {
   const b = step(a, d), there = s.rooms[b];
@@ -179,7 +192,7 @@ export function passage(s, a, d, slip) {
 /** All the noise a move will make for this thief: the way through, hurrying, chimes and a rival's rattle. w comes from passage(). */
 export function noiseOf(s, p, w) {
   const room = s.rooms[w.to];
-  return w.noise + (p.moved >= 4 ? 1 : 0) + (room?.kind === 'chimes' && !flooded(s, w.to) ? 2 : 0) + (room?.trap !== undefined && room.trap !== p.seat ? RATTLE_NOISE : 0);
+  return w.noise + clatter(p) + (p.moved >= 4 ? 1 : 0) + (room?.kind === 'chimes' && !flooded(s, w.to) ? 2 : 0) + (room?.trap !== undefined && room.trap !== p.seat ? RATTLE_NOISE : 0);
 }
 // The Listener only uses rooms that are already open, and slides through walls.
 const open = (s, k) => DIRS.map((_, d) => step(k, d)).filter(n => s.rooms[n]);
@@ -228,9 +241,9 @@ const ACTIONS = {
     if (!w) return 'The ruin ends there';
     if (p.steps < w.cost) return `That takes ${w.cost} step${w.cost > 1 ? 's' : ''}, and you have ${p.steps}`;
     p.steps -= w.cost; p.moved++;
-    addNoise(s, p, w.noise + (p.moved > 4 ? 1 : 0));
+    addNoise(s, p, w.noise + clatter(p) + (p.moved > 4 ? 1 : 0));
     if (w.fresh) {
-      const t = s.relics[w.to] ? { kind: 'vault', shape: 5 } : s.stack.pop();
+      const t = s.relics[w.to] ? { kind: 'vault', shape: 5 } : s.below[w.to];
       s.pending = { at: w.to, dir, kind: t.kind, shape: t.shape };
       s.pending.options = turnsThatFit(s, w.to, dir);
       if (t.kind === 'pearls') s.pending.n = ring(w.to) >= 3 ? 3 : 2;
@@ -264,12 +277,13 @@ const ACTIONS = {
   take(s, p) {
     const r = s.relics[p.at];
     if (!r) return 'There is no relic here';
-    if (p.relic) return 'You can only carry one relic';
-    delete s.relics[p.at]; p.relic = { value: r.value };
+    if (carried(p) >= MAX_RELICS) return `You can only carry ${MAX_RELICS} relics`;
+    delete s.relics[p.at]; const all = [...(p.relic ? p.relic.all ?? [p.relic.value] : []), r.value];
+    p.relic = { value: all.reduce((a, b) => a + b, 0), all };
     for (const v of r.under ?? []) dropRelic(s, p.at, v);
     addNoise(s, p, 3);
     s.alert = Math.min(4, s.alert + 1);
-    say(s, 'relic', { seat: p.seat, value: r.value });
+    say(s, 'relic', { seat: p.seat, value: r.value, all: carried(p) });
   },
   buy(s, p, { i }) {
     if (!whole(i, s.row.length)) return 'That card is gone';
@@ -295,7 +309,7 @@ const ACTIONS = {
     // Drowning is checked where you finish your turn.
     if (p.status === 'in' && ring(p.at) >= s.water && (!p.swim || s.under)) hurt(s, p, DROWN + (s.under ?? 0), 'water');
     p.discard.push(...p.hand, ...p.played); p.hand = []; p.played = [];
-    p.steps = p.moved = p.slip = p.swim = p.next = p.crew = p.dared = 0;
+    p.caved = 0; p.steps = p.moved = p.slip = p.swim = p.next = p.crew = p.dared = 0;
     draw(s, p, HAND);
     advance(s);
   },
@@ -374,7 +388,7 @@ function advance(s) {
 }
 export const WATER_START = 12, WATER_EVERY = 2, WATER_WARNING = 3, WAKES = 2, DROWN = 2;
 /** Points for being the first, second, third and fourth thief out. */
-export const RACE = [20, 10, 3, 0];
+export const RACE = [36, 18, 7, 0];
 /** Rounds until the water next rises. */
 export const waterIn = s => s.round < sinks(s) ? sinks(s) - s.round : WATER_EVERY - ((s.round - sinks(s)) % WATER_EVERY);
 /** The round the water starts to rise in. */
@@ -410,8 +424,11 @@ export function act(state, seat, action) {
 
 /** What one seat may see. Other hands, deck order, unopened rooms and the seed stay hidden. */
 export function viewFor(s, seat) {
-  const { rng, stack, deck, ...open } = s, pub = copy(open);
-  pub.me = seat; pub.roomsLeft = stack.length;
+  const { rng, below, deck, ...open } = s, pub = copy(open);
+  pub.me = seat; pub.roomsLeft = Object.keys(below).length + 1 - Object.keys(s.rooms).length;
+  // What the lanterns pick out: the kind of each unopened room near an open one, but not where its doorways are.
+  pub.glimpse = {};
+  for (const k in s.rooms) { const [q, r] = at(k); for (let a = -SIGHT; a <= SIGHT; a++) for (let b = Math.max(-SIGHT, -a - SIGHT); b <= Math.min(SIGHT, -a + SIGHT); b++) { const n = key(q + a, r + b); if (!s.rooms[n] && below[n] && !pub.glimpse[n] && s.pending?.at !== n) pub.glimpse[n] = s.relics[n] ? 'vault' : below[n].kind; } }
   pub.players = pub.players.map(p => {
     const { deck: d, hand, ...rest } = p;
     const mine = p.seat === seat;

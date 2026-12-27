@@ -1,6 +1,6 @@
 // Bots see only what a person in that seat sees (viewFor), and use the same actions.
 import { CARDS, CONDITIONS } from './cards.js';
-import { CATCH, DIRS, DROWN, HAND, HOME, MAX_AIR, RACE, WATER_EVERY, WATER_WARNING, dist, key, met, passage, price, ring, step, canTake, waterIn, flooded, trapBlock, sizeOf, AFLOAT } from './engine.js';
+import { CATCH, DIRS, DROWN, HAND, HOME, MAX_AIR, RACE, WATER_EVERY, WATER_WARNING, dist, key, met, passage, price, ring, step, canTake, waterIn, flooded, trapBlock, sizeOf, carried, MAX_RELICS, AFLOAT } from './engine.js';
 
 // How a bot likes to play. loot: how much it values chests. roam: how gladly it opens new rooms.
 // hurry: what a step is worth to it. fear: how much it minds noise. deep: how much it prefers a richer relic. shop: how freely it buys.
@@ -24,7 +24,7 @@ function mapOf(R) {
 function field(s, from, { slip = 0, back = false, fear = 1, lure = 0 } = {}) {
   const { CELLS, AT, NEXT } = mapOf(sizeOf(s)), N = CELLS.length, best = new Float64Array(N).fill(1e9), done = new Uint8Array(N), first = new Int8Array(N).fill(-1);
   const mask = CELLS.map(k => { const r = s.rooms[k]; return r ? r.doors.reduce((m, d) => m | 1 << d, 0) : -1; });
-  const extra = CELLS.map(k => (s.rooms[k]?.kind === 'chimes' && !flooded(s, k) ? 0.8 * fear : 0) + ((s.rooms[k]?.trap ?? s.me) !== s.me ? 1.2 * fear : 0) + (s.listener === k ? 1.5 * fear : 0));
+  const extra = CELLS.map(k => ((s.rooms[k]?.kind ?? s.glimpse?.[k]) === 'chimes' && !flooded(s, k) ? 0.8 * fear : 0) + ((s.rooms[k]?.trap ?? s.me) !== s.me ? 1.2 * fear : 0) + (s.listener === k ? 1.5 * fear : 0));
   const noise = 0.3 * fear, wall = slip ? 0 : 1 + 2 * noise;
   const cost = (a, d, b) => {
     const A = mask[a], B = mask[b], shut = (A >= 0 && !(A >> d & 1)) || (B >= 0 && !(B >> (d + 3) % 6 & 1));
@@ -86,13 +86,24 @@ function plan(s, p, st) {
     for (const o of s.players) if (o.seat !== s.me && o.status === 'in' && !o.relic && dist(o.at, r.at) * 1.5 / 3 < need) v -= 3 * chance;
     if (v > best) { best = v; goal = r.at; }
   }
+  else if (carried(p) < MAX_RELICS) { // is another one worth the time, the noise and the risk?
+    const others = s.players.filter(o => o.seat !== s.me && o.status === 'in');
+    const exit = steps => RACE[Math.min(3, s.out + others.filter(o => ring(o.at) * 1.4 / 3 + (o.relic ? 0 : 5) < steps / speed).length)] ?? 0;
+    best = p.relic.value + exit(home.cost(p.at));
+    for (const r of Object.values(s.relics)) {
+      const there = here.cost(r.at), back = home.cost(r.at), m = margin(r.at, there) - (carried(p) - 1), chance = m >= 3 ? 0.97 : m >= 1 ? 0.85 : m >= 0 ? 0.6 : 0.1;
+      const v = (p.relic.value + r.value * st.deep + exit(there + back)) * chance - (there + back - home.cost(p.at)) * 0.3 * st.hurry - 1.5 * st.fear;
+      if (v > best) { best = v; goal = r.at; }
+    }
+  }
   const to = field(s, goal, { back: true, fear: dread, lure }), direct = here.cost(goal);
   // What each extra step costs: places in the race while carrying a relic, otherwise just time.
   const ahead = RACE[s.out] - (RACE[s.out + 1] ?? 0), rivals = s.players.filter(o => o.seat !== s.me && o.status === 'in');
   const chased = rivals.some(o => o.relic && dist(o.at, HOME) <= dist(p.at, HOME) + 3);
   const tick = st.hurry * (p.relic ? (rivals.length ? (chased ? ahead / 5 : ahead / 9) : 0.1) : 0.65) + 0.12;
   let stop = null, gain = 0;
-  for (const [k, room] of Object.entries(s.rooms)) {
+  const known = { ...s.rooms }; for (const k in s.glimpse) known[k] = { kind: s.glimpse[k], n: ring(k) >= 3 ? 3 : 2 };
+  for (const [k, room] of Object.entries(known)) {
     if (k === goal || (room.used && room.kind !== 'spring')) continue;
     let v = room.kind === 'pearls' ? room.n : room.kind === 'chest' ? 2.1 + (ring(k) >= 3 ? 1 : 0) + (flooded(s, k) ? AFLOAT + 1 : 0) : 0;
     v *= st.loot;
@@ -132,7 +143,7 @@ export function botAct(s, style) {
   const p = s.players[s.me], st = STYLES[style] ?? STYLES[NAMES[(s.me + s.players.length) % NAMES.length]];
   if (s.pending) {
     // Face the room so that the way on, and the way home, are both short.
-    const { at, options } = s.pending, goal = p.relic ? HOME : plan(s, p, st).goal; let bi = 0, bs = 1e9;
+    const { at, options } = s.pending, goal = plan(s, p, st).goal; let bi = 0, bs = 1e9;
     options.forEach((doors, i) => {
       const t = { ...s, rooms: { ...s.rooms, [at]: { doors, kind: s.pending.kind } } };
       const v = (goal === at ? 0 : route(t, at, goal).cost) + route(t, at, HOME).cost * 0.5 - doors.length * 0.01;
@@ -140,8 +151,8 @@ export function botAct(s, style) {
     });
     return { type: 'turn', option: bi };
   }
-  if (p.at === HOME && p.relic && !p.hand.some(id => (CARDS[id].pearl ?? 0) + (CARDS[id].haul?.pearl ?? 0) > 0)) return shopLast(s, p) ?? { type: 'leave' };
-  if (s.relics[p.at] && !p.relic) return { type: 'take' };
+  if (p.at === HOME && p.relic && plan(s, p, st).goal === HOME && !p.hand.some(id => (CARDS[id].pearl ?? 0) + (CARDS[id].haul?.pearl ?? 0) > 0)) return shopLast(s, p) ?? { type: 'leave' };
+  if (s.relics[p.at] && (!p.relic || (carried(p) < MAX_RELICS && plan(s, p, st).goal === p.at))) return { type: 'take' };
 
   const dare = s.row.findIndex(id => CARDS[id].dare && canTake(s, p, id));
   if (dare >= 0) return { type: 'buy', i: dare };
@@ -170,7 +181,7 @@ export function botAct(s, style) {
 
   if (!trapBlock(s, p) && ambush(s, p)) return { type: 'trap' };
 
-  const trip = p.relic ? pl.home.cost(p.at) : field(s, p.at).cost(pl.goal) + pl.home.cost(pl.goal), left = pl.left = trip / pl.speed + (p.relic ? 0 : 1);
+  const trip = pl.goal === HOME ? pl.home.cost(p.at) : field(s, p.at).cost(pl.goal) + pl.home.cost(pl.goal), left = pl.left = trip / pl.speed + (p.relic ? 0 : 1);
   let buy = -1, top = 0;
   s.row.forEach((id, i) => { const cost = price(s, p, id), v = !canTake(s, p, id) ? 0 : CARDS[id].grab ? atOnce(s, p, CARDS[id], st, pl) - cost / st.shop : profit(p, id, cost, left, st); if (v > top) { top = v; buy = i; } });
   if (buy >= 0) return { type: 'buy', i: buy };

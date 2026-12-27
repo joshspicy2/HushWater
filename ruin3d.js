@@ -70,6 +70,13 @@ function roomModel(r, seed) {
   }
   return g;
 }
+/** A room nobody has opened yet, as a lantern picks it out: a drowned floor with whatever it holds showing through the murk. */
+const murk = new T.MeshLambertMaterial({ vertexColors: true, transparent: true, opacity: .62 });
+function glimpseModel(kind, seed) {
+  const some = chance(seed), base = new T.Color(FLOOR[kind] ?? '#b3a692').multiplyScalar(.62), parts = [[rod(.86, .86, .05, 6), '#' + base.getHexString(), 0, -.03, 0]];
+  if (kind === 'chest') parts.push([box(.42, .2, .28), '#a8683a', 0, .1], [box(.44, .09, .3), '#c4824c', 0, .25], [box(.07, .3, .31), '#e9c15a', 0, .15]);
+  parts.push(...props(kind, { n: 2 }, some)); return mesh(parts, murk, false);
+}
 function thiefModel(tint) {
   const c = new T.Color(tint), low = '#' + c.clone().offsetHSL(0, 0, -.12).getHexString(), g = new T.Group(), body = new T.Group();
   const cloak = new T.LatheGeometry([[.22, 0], [.17, .16], [.12, .3], [.13, .38], [.09, .47], [.001, .5]].map(p => new T.Vector2(...p)), 9);
@@ -108,7 +115,7 @@ export function createRuin(canvas, { onTap, onLook, calm = () => false }) {
   const gl = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
   gl.toneMapping = T.LinearToneMapping; gl.shadowMap.enabled = true; gl.shadowMap.type = T.PCFSoftShadowMap; let ratio = Math.min(2, devicePixelRatio || 1);
   const world = new T.Scene(), DEEP = '#050a07'; world.background = new T.Color(DEEP); world.fog = new T.Fog(DEEP, 10, 30);
-  const cam = new T.PerspectiveCamera(38, 1, .1, 120), sky = new T.HemisphereLight('#8aa88f', '#0e1a10', .5), sun = new T.DirectionalLight('#a9c7b0', .6); // a little cold moonlight
+  const cam = new T.PerspectiveCamera(38, 1, .1, 120), sky = new T.HemisphereLight('#a3c0a6', '#1c2c1c', 1.0), sun = new T.DirectionalLight('#bcd8c0', 1.05); // a little cold moonlight
   sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024); sun.shadow.bias = -.0012; sun.shadow.normalBias = .02; for (const k of ['left', 'bottom']) sun.shadow.camera[k] = -8; for (const k of ['right', 'top']) sun.shadow.camera[k] = 8; sun.shadow.camera.far = 40;
   // Light comes from lanterns and the nearest torches. The number of lamps never changes, which keeps phones quick.
   const lamp = new T.PointLight('#ffb45e', 0, 7.5, 1.25), others = [0, 1, 2].map(() => new T.PointLight('#ffa04a', 0, 3.6, 1.5)), flames = [0, 1, 2, 3].map(() => new T.PointLight('#ff8b32', 0, 3.4, 1.5)), dread = new T.PointLight('#ff4fa8', 0, 2.6, 1.6);
@@ -140,8 +147,8 @@ export function createRuin(canvas, { onTap, onLook, calm = () => false }) {
   const acts = new Set(); // running animations: each is called with 0 to 1
   let clock = 0, rush = 1;
   const run = (ms, step, end) => { if (calm()) { step(1); end?.(); return; } const a = { t: 0, ms, step, end }; step(0); acts.add(a); return a; };
-  const rooms = new Map(), thieves = new Map(), gems = new Map(), rattles = new Map();
-  const free = o => { world.remove(o); o.traverse(x => { x.geometry?.dispose(); if (x.material && x.material !== solid && x.material !== glow && x.material !== halo) { x.material.map?.dispose(); x.material.dispose(); } }); };
+  const ghosts = new Map(), rooms = new Map(), thieves = new Map(), gems = new Map(), rattles = new Map();
+  const free = o => { world.remove(o); o.traverse(x => { x.geometry?.dispose(); if (x.material && x.material !== solid && x.material !== glow && x.material !== halo && x.material !== murk) { x.material.map?.dispose(); x.material.dispose(); } }); };
   const bits = new T.InstancedMesh(new T.BoxGeometry(1, 1, 1), new T.MeshLambertMaterial(), 160); bits.frustumCulled = false; world.add(bits);
   const flecks = Array.from({ length: 160 }, () => ({ life: 0 })), M = new T.Matrix4(), Q = new T.Quaternion(), E = new T.Euler(), Z = new T.Matrix4().makeScale(0, 0, 0); let nextFleck = 0;
   for (let i = 0; i < 160; i++) { bits.setMatrixAt(i, Z); bits.setColorAt(i, new T.Color('#fff')); }
@@ -202,17 +209,20 @@ export function createRuin(canvas, { onTap, onLook, calm = () => false }) {
     for (const [k, r] of Object.entries(all)) {
       const sig = `${r.kind}|${r.doors}|${r.used ? 1 : 0}`, low = ringOf(k) >= v.water ? SUNK : 0, had = rooms.get(k);
       if (had?.sig !== sig) {
-        const group = roomModel(r, k), at = spot(k); group.position.set(at.x, had ? had.group.position.y : first ? low : -2.2, at.z);
+        const group = roomModel(r, k), at = spot(k); group.position.set(at.x, had ? had.group.position.y : first ? low : -.7, at.z);
         if (had) { free(had.group); had.group = group; } else rooms.set(k, { group });
         if (group.userData.flame) { const h = new T.Sprite(halo); h.position.set(...group.userData.flame); h.scale.setScalar(.75); group.add(h); }
         world.add(group); const it = rooms.get(k);
-        if (!had && !first) { wave(at.clone().setY(WATER + .03), '#b9c98a', 1.7, 1100); burst(at.clone().setY(WATER), '#7f9150', 16, 2, .06); run(800 / rush, x => { group.position.y = -2.2 + (low + 2.2) * out(x); }, () => { group.position.y = it.low ?? low; }); }
+        if (!had && !first) { wave(at.clone().setY(WATER + .03), '#b9c98a', 1.7, 1100); burst(at.clone().setY(WATER), '#7f9150', 16, 2, .06); run(800 / rush, x => { group.position.y = -.7 + (low + .7) * out(x); }, () => { group.position.y = it.low ?? low; }); }
         if (had && r.kind === 'chest' && r.used && !had.used) { const lid = group.getObjectByName('lid'); run(500 / rush, x => { lid.rotation.x = -1.9 * out(x); }); burst(at.clone().setY(.3), '#fff4fb', 14, 2.2, .07); }
         it.sig = sig; it.used = r.used;
       }
       const it = rooms.get(k); if (it.low !== undefined && it.low !== low) { const g = it.group, y0 = it.low; wave(spot(k).setY(WATER + .03), '#94a860', 1.1, 1400); run(1500 / rush, x => { (rooms.get(k)?.group ?? g).position.y = y0 + (low - y0) * inout(x); }); } it.low = low;
       const has = rattles.get(k); if (r.trap === undefined ? has : !has) { if (has) { free(has); rattles.delete(k); } else { const m = rattleModel(COLORS[r.trap]), at = spot(k); m.position.set(at.x + .42, 0, at.z + .3); world.add(m); rattles.set(k, m); if (!first) run(450 / rush, x => { m.position.y = (1 - out(x)) * 1.2; m.rotation.y = x * 6; }); } }
     }
+    const dim = v.glimpse ?? {};
+    for (const [k, g] of ghosts) if (all[k] || dim[k] !== g.kind) { free(g.model); ghosts.delete(k); }
+    for (const k in dim) if (!ghosts.has(k) && !all[k]) { const model = glimpseModel(dim[k], k), at = spot(k); model.position.set(at.x, -.1, at.z); model.rotation.y = 0; world.add(model); ghosts.set(k, { model, kind: dim[k] }); if (!first) run(900 / rush, x => { model.position.y = -.9 + .8 * out(x); }); }
     for (const [k, it] of rooms) if (!all[k]) { free(it.group); rooms.delete(k); }
     for (const [k, r] of Object.entries(v.relics)) { const sig = `${r.value}|${r.under?.length ?? 0}`; let g = gems.get(k); if (g && g.sig !== sig) { free(g.group); gems.delete(k); g = null; }
       if (!g) { const group = new T.Group(), gem = gemModel(), n = numberSign(r.under?.length ? `${r.value} +${r.under.length}` : r.value), at = spot(k), beam = new T.Mesh(new T.CylinderGeometry(.1, .3, 3.4, 12, 1, true), new T.MeshBasicMaterial({ color: '#ff7fc4', transparent: true, opacity: .13, depthWrite: false, side: T.DoubleSide })); beam.position.y = 1.5; gem.position.y = .62; n.position.y = 1.12; group.add(gem, n, beam); group.position.set(at.x, 0, at.z); world.add(group); gems.set(k, { group, gem, sig, n }); } }
@@ -223,7 +233,8 @@ export function createRuin(canvas, { onTap, onLook, calm = () => false }) {
       if (!w) { const model = thiefModel(COLORS[t.seat]), at = spot(t.at); model.position.set(at.x, 0, at.z); world.add(model); w = { model, queue: [], key: t.at, goal: '' }; thieves.set(t.seat, w); }
       const mates = v.players.filter(x => x.status === 'in' && x.at === t.at), i = mates.indexOf(t), n = mates.length, a = i / n * 6.28 + .6, dx = n > 1 ? Math.cos(a) * .3 : .02, dz = n > 1 ? Math.sin(a) * .3 : .3, goal = `${t.at}|${n > 1 ? i : ''}|${n}`;
       if (w.goal !== goal) { const same = w.goal.split('|')[0] === t.at; w.goal = goal; if (first) { const at = spot(t.at); w.model.position.set(at.x + dx, 0, at.z + dz); } else { if (same && w.queue.length) w.queue.pop(); w.queue.push({ k: t.at, dx, dz }); walk(w, w.model, 520, .16); } }
-      if (!!t.relic !== !!w.bag) { if (t.relic) { w.bag = gemModel(); w.bag.scale.setScalar(.7); w.bag.position.set(-.2, .72, 0); w.model.add(w.bag); } else { w.model.remove(w.bag); w.bag = null; } }
+      const load = t.relic ? t.relic.all?.length ?? 1 : 0;
+      if (load !== (w.load ?? 0)) { w.load = load; if (w.bag) { w.model.remove(w.bag); w.bag = null; } if (load) { w.bag = new T.Group(); for (let i = 0; i < load; i++) { const g = gemModel(); g.scale.setScalar(.62); g.position.set(0, i * .34, 0); w.bag.add(g); } w.bag.position.set(-.2, .72, 0); w.model.add(w.bag); } }
     }
     // The Listener: it crawls, but a catch is a pounce, after which it slips away under the floor.
     const bite = news.find(e => e.type === 'hurt' && e.why === 'listener');
@@ -247,7 +258,7 @@ export function createRuin(canvas, { onTap, onLook, calm = () => false }) {
     for (const m of moves) mark(m.to, m.wall ? '#ffb199' : '#fff3d6'); if (v.pending) mark(v.pending.at, '#ff7fc4');
     marks = moves; wake();
   }
-  function reset() { for (const it of rooms.values()) free(it.group); for (const t of thieves.values()) free(t.model); for (const g of gems.values()) free(g.group); for (const r of rattles.values()) free(r); for (const m of [rooms, thieves, gems, rattles]) m.clear(); acts.clear(); loops.clear(); beasts.at = null; beasts.queue = []; beasts.busy = false; beasts.body.visible = false; last = 0; glance = null; following = true; Object.assign(want, { yaw: 0, tilt: .92, far: near() }); jump = true; }
+  function reset() { for (const g of ghosts.values()) free(g.model); ghosts.clear(); for (const it of rooms.values()) free(it.group); for (const t of thieves.values()) free(t.model); for (const g of gems.values()) free(g.group); for (const r of rattles.values()) free(r); for (const m of [rooms, thieves, gems, rattles]) m.clear(); acts.clear(); loops.clear(); beasts.at = null; beasts.queue = []; beasts.busy = false; beasts.body.visible = false; last = 0; glance = null; following = true; Object.assign(want, { yaw: 0, tilt: .92, far: near() }); jump = true; }
 
   // ---- the loop. It rests when hidden, and slows down when nothing is happening.
   let bubble = 0, ticks = 0, lit = [], raf = 0, before = 0, slow = 0, jump = true, after = null, busyUntil = 0, skipped = 0;
@@ -286,7 +297,7 @@ export function createRuin(canvas, { onTap, onLook, calm = () => false }) {
     const drop = (pad.low - pad.top) / 2 * 2 * eye.far * Math.tan(cam.fov * Math.PI / 360) / H, sx = Math.sin(eye.yaw), cz = Math.cos(eye.yaw), tx = eye.x + sx * drop, tz = eye.z + cz * drop;
     cam.position.set(tx + sx * Math.cos(eye.tilt) * eye.far, Math.sin(eye.tilt) * eye.far, tz + cz * Math.cos(eye.tilt) * eye.far); cam.lookAt(tx, 0, tz);
     if (shake > .01) { cam.position.x += (Math.random() - .5) * shake * .16; cam.position.y += (Math.random() - .5) * shake * .16; shake *= Math.exp(-dt * 6); }
-    sun.target.position.set(eye.x, 0, eye.z); sun.position.set(eye.x - 5, 10, eye.z - 4); world.fog.near = eye.far + 1.5; world.fog.far = eye.far + 13 + span * 1.6 * Math.max(0, eye.far / 12 - .6);
+    sun.target.position.set(eye.x, 0, eye.z); sun.position.set(eye.x - 5, 10, eye.z - 4); world.fog.near = eye.far + 4; world.fog.far = eye.far + 20 + span * 1.6 * Math.max(0, eye.far / 12 - .6);
     gl.render(world, cam); after?.();
     raf = requestAnimationFrame(frame); if (calm() && !active) { cancelAnimationFrame(raf); raf = 0; }
   }

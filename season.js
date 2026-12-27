@@ -4,7 +4,7 @@ import { CARDS, STARTERS, cardLines } from './src/cards.js';
 import { RACES, MIN_DECK, MAX_DECK, DEPTHS, PERKS, newSeason, startRace, recordRace, leaveHideout, reviveSeason, standings, refusal, sorted, sizeProblem, belongs } from './src/season.js';
 import { COLORS, sign, thief } from './art.js';
 
-const SEASON = 'hushwater-season', RACE = 'hushwater-season-race', RIVALS = ['Mags', 'Old Finch', 'Pipkin'];
+const SEASON = 'hushwater-season', RACE = 'hushwater-season-race-2', RIVALS = ['Mags', 'Old Finch', 'Pipkin'];
 const esc = t => String(t).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const many = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
 const nth = p => ['1st', '2nd', '3rd', '4th'][p] ?? '';
