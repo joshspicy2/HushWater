@@ -136,3 +136,7 @@ footer{display:grid;grid-template:1fr auto/124px minmax(0,1fr) 132px;padding:8px
 #far span{position:absolute;left:0;top:0;width:44px;height:44px;border-radius:50%;background:#08262c;border:2px solid var(--f);color:var(--f);display:grid;place-items:center}#far .gem{--f:#ff7fc4}#far .home{--f:#f6ead6}#far .ear{--f:#f4eef0}
 #far svg{width:24px;height:24px;grid-area:1/1}#far .ear svg{width:34px;height:34px}#far b{grid-area:1/1;font:400 17px/1 Rakkas,Georgia,serif;color:#fff;text-shadow:0 0 3px #3b0d28,0 0 3px #3b0d28,0 0 4px #3b0d28;align-self:end}
 #far u{position:absolute;inset:0;pointer-events:none}#far u::after{content:"";position:absolute;right:-13px;top:50%;margin-top:-7px;border:7px solid transparent;border-left:9px solid var(--f);border-right:0}
+/* the dark closes in at the edges, and throbs when the Listener is close */
+#far::before{content:"";position:absolute;inset:0;background:radial-gradient(ellipse at 50% 46%,#0000 42%,#020507b0 100%)}
+#far::after{content:"";position:absolute;inset:0;box-shadow:inset 0 0 90px 12px #a3155f;opacity:0;transition:opacity 1s}#far.near::after{opacity:.5;animation:throb 1.5s ease-in-out infinite}@keyframes throb{50%{opacity:.14}}
+#ruin:has(#deep:not([hidden])){background:#050a07}

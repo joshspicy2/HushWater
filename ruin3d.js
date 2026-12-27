@@ -63,7 +63,7 @@ function roomModel(r, seed) {
     if (d === torch && r.kind !== 'landing') { parts.push([rod(.018, .028, .28), '#4a2c1a', c * .7, .36, s * .7]); lit.push([new T.ConeGeometry(.05, .15, 6), '#ffb84d', c * .7, .57, s * .7], [new T.ConeGeometry(.026, .09, 6), '#fff1b8', c * .7, .55, s * .7]); }
   }
   parts.push(...props(r.kind, r, some));
-  const g = new T.Group(); g.add(mesh(parts)); if (lit.length) g.add(mesh(lit, glow, false));
+  const g = new T.Group(); g.add(mesh(parts)); if (lit.length) { g.add(mesh(lit, glow, false)); const a = torch * Math.PI / 3; g.userData.flame = [Math.cos(a) * .66, .62, Math.sin(a) * .66]; }
   if (r.kind === 'chest') {
     g.add(mesh([[box(.42, .2, .28), '#a8683a', 0, .1], [box(.06, .21, .29), '#e9c15a', 0, .1]]));
     const lid = mesh([[box(.44, .09, .3), '#c4824c', 0, .045, .15], [box(.07, .1, .31), '#e9c15a', 0, .045, .15]]); lid.position.set(0, .2, -.15); lid.rotation.x = r.used ? -1.9 : 0; lid.name = 'lid'; g.add(lid);
@@ -93,7 +93,7 @@ function listenerModel() {
   }
   g.scale.setScalar(1.12); g.userData.legs = legs; return g;
 }
-const gemModel = () => { const g = new T.Mesh(new T.OctahedronGeometry(.17, 0).scale(1, 1.25, 1), new T.MeshLambertMaterial({ color: '#ff7fc4', emissive: '#b02a78', flatShading: true })); g.castShadow = true; return g; };
+const gemModel = () => { const g = new T.Mesh(new T.OctahedronGeometry(.17, 0).scale(1, 1.25, 1), new T.MeshLambertMaterial({ color: '#ff7fc4', emissive: '#d8358f', flatShading: true })); g.castShadow = true; return g; };
 const rattleModel = c => mesh([[rod(.03, .03, .22), '#5a3a24', 0, .11], [rod(.13, .13, .08, 10), c, 0, .27, 0, 0, Math.PI / 2], [rod(.1, .1, .09, 10), '#fbe6cf', 0, .27, 0, 0, Math.PI / 2], [ball(.035, 6), c, -.17, .24], [ball(.035, 6), c, .17, .24]]);
 function numberSign(text) {
   const c = document.createElement('canvas'); c.width = 128; c.height = 80; const x = c.getContext('2d'); x.font = '400 62px Rakkas,Georgia,serif'; x.textAlign = 'center'; x.lineWidth = 14; x.lineJoin = 'round'; x.strokeStyle = '#3b0d28'; x.strokeText(text, 64, 62); x.fillStyle = '#ffe3f2'; x.fillText(text, 64, 62);
@@ -107,20 +107,33 @@ function numberSign(text) {
 export function createRuin(canvas, { onTap, onLook, calm = () => false }) {
   const gl = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
   gl.shadowMap.enabled = true; gl.shadowMap.type = T.PCFSoftShadowMap; let ratio = Math.min(2, devicePixelRatio || 1);
-  const world = new T.Scene(), DEEP = '#0c3a42'; world.background = new T.Color(DEEP); world.fog = new T.Fog(DEEP, 10, 30);
-  const cam = new T.PerspectiveCamera(38, 1, .1, 120), sky = new T.HemisphereLight('#cfeeea', '#28444a', 1.55), sun = new T.DirectionalLight('#ffe3b4', 2.3);
+  const world = new T.Scene(), DEEP = '#050a07'; world.background = new T.Color(DEEP); world.fog = new T.Fog(DEEP, 10, 30);
+  const cam = new T.PerspectiveCamera(38, 1, .1, 120), sky = new T.HemisphereLight('#8aa88f', '#0e1a10', .5), sun = new T.DirectionalLight('#a9c7b0', .6); // a little cold moonlight
   sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024); sun.shadow.bias = -.0012; sun.shadow.normalBias = .02; for (const k of ['left', 'bottom']) sun.shadow.camera[k] = -8; for (const k of ['right', 'top']) sun.shadow.camera[k] = 8; sun.shadow.camera.far = 40;
-  const lamp = new T.PointLight('#ffb65c', 1.3, 3.4, 1.4); world.add(sky, sun, sun.target, lamp);
+  // Light comes from lanterns and the nearest torches. The number of lamps never changes, which keeps phones quick.
+  const lamp = new T.PointLight('#ffb45e', 0, 7.5, 1.25), others = [0, 1, 2].map(() => new T.PointLight('#ffa04a', 0, 3.6, 1.5)), flames = [0, 1, 2, 3].map(() => new T.PointLight('#ff8b32', 0, 3.4, 1.5)), dread = new T.PointLight('#ff4fa8', 0, 2.6, 1.6);
+  world.add(sky, sun, sun.target, lamp, dread, ...others, ...flames);
+  const soft = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'), g = x.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, '#fff'); g.addColorStop(.35, '#ffffff66'); g.addColorStop(1, '#ffffff00'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); return new T.CanvasTexture(c); })();
+  const halo = new T.SpriteMaterial({ map: soft, color: '#ff8a30', transparent: true, opacity: .5, blending: T.AdditiveBlending, depthWrite: false });
+  const mist = Array.from({ length: 26 }, (_, i) => { const m = new T.Sprite(new T.SpriteMaterial({ map: soft, color: '#8fae6a', transparent: true, opacity: .075, depthWrite: false })); m.scale.set(5 + i % 4, 2 + i % 3 * .5, 1); m.userData = { a: i * 2.4, r: 1.5 + (i * 37 % 100) / 100, s: .03 + (i % 5) * .012 }; world.add(m); return m; });
   const sea = new T.Mesh(new T.PlaneGeometry(90, 90).rotateX(-Math.PI / 2), new T.ShaderMaterial({
     transparent: true, fog: true, uniforms: T.UniformsUtils.merge([T.UniformsLib.fog, { t: { value: 0 } }]),
     vertexShader: 'varying vec2 p;\n#include <fog_pars_vertex>\nvoid main(){vec4 w=modelMatrix*vec4(position,1.);p=w.xz;vec4 mvPosition=viewMatrix*w;gl_Position=projectionMatrix*mvPosition;\n#include <fog_vertex>\n}',
-    fragmentShader: 'uniform float t;varying vec2 p;\n#include <common>\n#include <fog_pars_fragment>\nvoid main(){float a=sin(p.x*1.6+t*.6+sin(p.y*1.3-t*.4)*1.4),b=sin(p.y*2.1-t*.5+sin(p.x*1.1+t*.3)*1.6);float n=sin(p.x*4.+p.y*3.+a*2.+t*.8)*sin(p.y*5.-p.x*2.+b*2.-t*.6);float s=smoothstep(.8,.99,n)*smoothstep(.1,1.4,a+b);vec3 c=mix(vec3(.012,.115,.15),vec3(.02,.21,.25),.5+.25*(a+b));gl_FragColor=vec4(mix(c,vec3(.45,.78,.78),s*.3),.82);\n#include <colorspace_fragment>\n#include <fog_fragment>\n}' }));
+    fragmentShader: 'uniform float t;varying vec2 p;\n#include <common>\n#include <fog_pars_fragment>\nfloat h(vec2 i){return fract(sin(dot(i,vec2(127.1,311.7)))*43758.5);}\nfloat vn(vec2 x){vec2 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y);}\nvoid main(){float a=sin(p.x*1.1+t*.22+sin(p.y*.9-t*.16)*1.4),b=sin(p.y*1.3-t*.2+sin(p.x*.8+t*.13)*1.6);vec2 q=p+vec2(a,b)*.16;float n=vn(q*.55)*.55+vn(q*1.5+7.)*.3+vn(q*5.)*.15;float scum=smoothstep(.5,.64,n);float grain=.72+.28*sin(p.x*41.+sin(p.y*37.)*2.)*sin(p.y*43.+sin(p.x*31.)*2.);vec3 c=mix(vec3(.006,.013,.004),vec3(.022,.042,.010),.5+.25*(a+b));c=mix(c,vec3(.085,.125,.018)*grain,scum*.85);c+=vec3(.05,.07,.03)*smoothstep(.96,1.,sin(q.x*3.+q.y*2.+a*3.)*sin(q.y*4.-q.x+b*3.))*(1.-scum);gl_FragColor=vec4(c,mix(.88,.97,scum));\n#include <colorspace_fragment>\n#include <fog_fragment>\n}' }));
   sea.position.y = WATER; world.add(sea);
+  // Lily pads drift all over, reeds crowd the outside. Rooms simply come up through them.
+  let growth = null;
+  function swamp(size) {
+    if (growth) { world.remove(growth); growth.traverse(m => m.geometry?.dispose()); } growth = new T.Group(); const some = chance('swamp' + size), pads = [], reeds = [], reach = R3 * (size + 1);
+    for (let i = 0; i < 34 + size * 12; i++) { const a = some() * 6.28, d = Math.sqrt(some()) * reach * 1.35, r = .1 + some() * .16, x = Math.cos(a) * d, z = Math.sin(a) * d; pads.push([new T.CylinderGeometry(r, r * .94, .018, 9, 1, false, some() * 6, 5.5), ['#86a83e', '#9bbd4c', '#6d8c33'][i % 3], x, WATER + .02, z]); if (i % 9 === 0) pads.push([new T.ConeGeometry(.05, .1, 6), '#f3dcea', x, WATER + .07, z]); }
+    for (let i = 0; i < 70 + size * 10; i++) { const a = some() * 6.28, d = reach * (1.04 + some() * .5), x = Math.cos(a) * d, z = Math.sin(a) * d, h = .5 + some() * .9; for (let k = 0; k < 3; k++) reeds.push([rod(.008, .02, h * (.7 + some() * .5), 4), k ? '#8a9a48' : '#a3ad5c', x + (some() - .5) * .24, WATER + h * .4, z + (some() - .5) * .24, some() * 6, 0, (some() - .5) * .5]); if (i % 3 === 0) reeds.push([rod(.032, .032, .17, 6), '#6e4526', x, WATER + h * .9, z]); }
+    growth.add(mesh(pads, solid, false), mesh(reeds, solid, false)); growth.children[0].receiveShadow = true; world.add(growth);
+  }
   let grid = null, gridSize = 0;
   function outline(size) {
-    if (gridSize === size) return; gridSize = size; if (grid) { world.remove(grid); grid.geometry.dispose(); }
+    if (gridSize === size) return; gridSize = size; swamp(size); if (grid) { world.remove(grid); grid.geometry.dispose(); }
     const pts = []; for (let q = -size; q <= size; q++) for (let r = -size; r <= size; r++) if (ringOf(`${q},${r}`) <= size) { const c = spot(`${q},${r}`); for (let i = 0; i < 6; i++) for (const j of [i, i + 1]) { const a = (j * 60 + 30) * Math.PI / 180; pts.push(c.x + Math.cos(a) * .94, WATER + .012, c.z + Math.sin(a) * .94); } }
-    grid = new T.LineSegments(new T.BufferGeometry().setAttribute('position', new T.Float32BufferAttribute(pts, 3)), new T.LineBasicMaterial({ color: '#3f8f95', transparent: true, opacity: .5 })); world.add(grid);
+    grid = new T.LineSegments(new T.BufferGeometry().setAttribute('position', new T.Float32BufferAttribute(pts, 3)), new T.LineBasicMaterial({ color: '#56682f', transparent: true, opacity: .5 })); world.add(grid);
   }
 
   // ---- things that move
@@ -128,15 +141,15 @@ export function createRuin(canvas, { onTap, onLook, calm = () => false }) {
   let clock = 0, rush = 1;
   const run = (ms, step, end) => { if (calm()) { step(1); end?.(); return; } const a = { t: 0, ms, step, end }; step(0); acts.add(a); return a; };
   const rooms = new Map(), thieves = new Map(), gems = new Map(), rattles = new Map();
-  const free = o => { world.remove(o); o.traverse(x => { x.geometry?.dispose(); if (x.material && x.material !== solid && x.material !== glow) { x.material.map?.dispose(); x.material.dispose(); } }); };
+  const free = o => { world.remove(o); o.traverse(x => { x.geometry?.dispose(); if (x.material && x.material !== solid && x.material !== glow && x.material !== halo) { x.material.map?.dispose(); x.material.dispose(); } }); };
   const bits = new T.InstancedMesh(new T.BoxGeometry(1, 1, 1), new T.MeshLambertMaterial(), 160); bits.frustumCulled = false; world.add(bits);
   const flecks = Array.from({ length: 160 }, () => ({ life: 0 })), M = new T.Matrix4(), Q = new T.Quaternion(), E = new T.Euler(), Z = new T.Matrix4().makeScale(0, 0, 0); let nextFleck = 0;
   for (let i = 0; i < 160; i++) { bits.setMatrixAt(i, Z); bits.setColorAt(i, new T.Color('#fff')); }
   function burst(at, tint, n = 18, up = 2.2, size = .07) { if (calm()) return; for (let i = 0; i < n; i++) { const a = Math.random() * 6.3, s = .4 + Math.random() * 1.1, j = nextFleck++ % 160; flecks[j] = { life: 1, size: size * (.5 + Math.random()), p: at.clone(), v: new T.Vector3(Math.cos(a) * s, up * (.5 + Math.random() * .7), Math.sin(a) * s), r: Math.random() * 6 }; bits.setColorAt(j, new T.Color(tint)); } bits.instanceColor.needsUpdate = true; }
   const loops = new T.Group(); world.add(loops);
-  function wave(at, tint, reach = 1.5, ms = 900) { // a ring spreading out: a splash, or a sound
+  function wave(at, tint, reach = 1.5, ms = 900, idle = reach < .4) { // a ring spreading out: a splash, or a sound
     if (calm()) return; const m = new T.Mesh(new T.RingGeometry(.9, 1, 36).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ color: tint, transparent: true, depthWrite: false })); m.position.copy(at); loops.add(m);
-    run(ms, x => { m.scale.setScalar(.1 + out(x) * reach); m.material.opacity = 1 - x; }, () => { loops.remove(m); m.geometry.dispose(); m.material.dispose(); });
+    run(ms, x => { m.scale.setScalar(.1 + out(x) * reach); m.material.opacity = 1 - x; }, () => { loops.remove(m); m.geometry.dispose(); m.material.dispose(); }).idle = idle;
   }
   let shake = 0;
   const beasts = { body: listenerModel(), at: null, queue: [], busy: false }; beasts.body.visible = false; world.add(beasts.body);
@@ -147,7 +160,7 @@ export function createRuin(canvas, { onTap, onLook, calm = () => false }) {
     if (who.busy || !who.queue.length) return; who.busy = true;
     const { k, dx = 0, dz = 0, how } = who.queue.shift(), from = model.position.clone(), to = spot(k).add(new T.Vector3(dx, 0, dz)), far = from.distanceTo(to), done = () => { who.busy = false; who.now?.(); walk(who, model, ms, hop); };
     const pace = ms / rush / (1 + who.queue.length * .7);
-    if (how === 'dive') return run(500 / rush, x => { model.position.y = heightOf(who.key) - inout(x) * 1.2; }, () => { model.position.set(to.x, -1.2, to.z); who.key = k; run(650 / rush, x => { model.position.y = -1.2 + out(x) * (1.2 + heightOf(k)); }, done); wave(new T.Vector3(to.x, WATER + .03, to.z), '#d8f5f0', 1); });
+    if (how === 'dive') return run(500 / rush, x => { model.position.y = heightOf(who.key) - inout(x) * 1.2; }, () => { model.position.set(to.x, -1.2, to.z); who.key = k; run(650 / rush, x => { model.position.y = -1.2 + out(x) * (1.2 + heightOf(k)); }, done); wave(new T.Vector3(to.x, WATER + .03, to.z), '#b9c98a', 1); });
     const a0 = model.rotation.y, a1 = far > .05 ? turnTo(a0, Math.atan2(-(to.z - from.z), to.x - from.x)) : a0, leap = how === 'pounce' ? 1.1 : hop;
     run(far < .05 ? 1 : how === 'pounce' ? 620 / rush : pace * Math.max(.6, Math.min(2.4, far / R3)), x => { const e = how === 'pounce' ? x * x : inout(x), y0 = from.y, y1 = heightOf(k); model.position.set(from.x + (to.x - from.x) * e, y0 + (y1 - y0) * e + Math.sin(Math.PI * x) * leap * Math.min(1, far), from.z + (to.z - from.z) * e); model.rotation.y = a0 + (a1 - a0) * Math.min(1, x * 3); who.stride = x < 1 ? 1 : 0; }, () => { who.key = k; if (how === 'pounce') { shake = 1; burst(to.clone().setY(.3), '#ff7fc4', 26, 2.6, .08); wave(to.clone().setY(.08), '#ff7fc4', 1.4, 700); } done(); });
   }
@@ -191,12 +204,13 @@ export function createRuin(canvas, { onTap, onLook, calm = () => false }) {
       if (had?.sig !== sig) {
         const group = roomModel(r, k), at = spot(k); group.position.set(at.x, had ? had.group.position.y : first ? low : -2.2, at.z);
         if (had) { free(had.group); had.group = group; } else rooms.set(k, { group });
+        if (group.userData.flame) { const h = new T.Sprite(halo); h.position.set(...group.userData.flame); h.scale.setScalar(.75); group.add(h); }
         world.add(group); const it = rooms.get(k);
-        if (!had && !first) { wave(at.clone().setY(WATER + .03), '#d8f5f0', 1.7, 1100); burst(at.clone().setY(WATER), '#bfe9e6', 16, 2, .06); run(800 / rush, x => { group.position.y = -2.2 + (low + 2.2) * out(x); }, () => { group.position.y = it.low ?? low; }); }
+        if (!had && !first) { wave(at.clone().setY(WATER + .03), '#b9c98a', 1.7, 1100); burst(at.clone().setY(WATER), '#7f9150', 16, 2, .06); run(800 / rush, x => { group.position.y = -2.2 + (low + 2.2) * out(x); }, () => { group.position.y = it.low ?? low; }); }
         if (had && r.kind === 'chest' && r.used && !had.used) { const lid = group.getObjectByName('lid'); run(500 / rush, x => { lid.rotation.x = -1.9 * out(x); }); burst(at.clone().setY(.3), '#fff4fb', 14, 2.2, .07); }
         it.sig = sig; it.used = r.used;
       }
-      const it = rooms.get(k); if (it.low !== undefined && it.low !== low) { const g = it.group, y0 = it.low; wave(spot(k).setY(WATER + .03), '#8fe0e0', 1.1, 1400); run(1500 / rush, x => { (rooms.get(k)?.group ?? g).position.y = y0 + (low - y0) * inout(x); }); } it.low = low;
+      const it = rooms.get(k); if (it.low !== undefined && it.low !== low) { const g = it.group, y0 = it.low; wave(spot(k).setY(WATER + .03), '#94a860', 1.1, 1400); run(1500 / rush, x => { (rooms.get(k)?.group ?? g).position.y = y0 + (low - y0) * inout(x); }); } it.low = low;
       const has = rattles.get(k); if (r.trap === undefined ? has : !has) { if (has) { free(has); rattles.delete(k); } else { const m = rattleModel(COLORS[r.trap]), at = spot(k); m.position.set(at.x + .42, 0, at.z + .3); world.add(m); rattles.set(k, m); if (!first) run(450 / rush, x => { m.position.y = (1 - out(x)) * 1.2; m.rotation.y = x * 6; }); } }
     }
     for (const [k, it] of rooms) if (!all[k]) { free(it.group); rooms.delete(k); }
@@ -205,7 +219,7 @@ export function createRuin(canvas, { onTap, onLook, calm = () => false }) {
     for (const [k, g] of gems) if (!v.relics[k]) { gems.delete(k); run(700 / rush, x => { g.group.position.y = out(x) * .9; g.group.scale.setScalar(1 - x * .9); }, () => free(g.group)); burst(spot(k).setY(.6), '#ff9ad0', 20, 2.4); }
     for (const t of v.players) {
       let w = thieves.get(t.seat);
-      if (t.status !== 'in') { if (w && !w.gone) { w.gone = true; const m = w.model, up = t.status === 'escaped'; const go = () => { run(1100, x => { m.position.y = (up ? x * .4 : -x * 1.3); m.scale.setScalar(up ? 1 - x : 1); }, () => { free(m); thieves.delete(t.seat); }); burst(m.position.clone().setY(.2), up ? '#ffe9b0' : '#bfe9e6', 24, up ? 3.4 : 1.6); }; w.busy || w.queue.length ? w.now = () => { if (!w.queue.length) { w.now = null; go(); } } : go(); } continue; }
+      if (t.status !== 'in') { if (w && !w.gone) { w.gone = true; const m = w.model, up = t.status === 'escaped'; const go = () => { run(1100, x => { m.position.y = (up ? x * .4 : -x * 1.3); m.scale.setScalar(up ? 1 - x : 1); }, () => { free(m); thieves.delete(t.seat); }); burst(m.position.clone().setY(.2), up ? '#ffe9b0' : '#7f9150', 24, up ? 3.4 : 1.6); }; w.busy || w.queue.length ? w.now = () => { if (!w.queue.length) { w.now = null; go(); } } : go(); } continue; }
       if (!w) { const model = thiefModel(COLORS[t.seat]), at = spot(t.at); model.position.set(at.x, 0, at.z); world.add(model); w = { model, queue: [], key: t.at, goal: '' }; thieves.set(t.seat, w); }
       const mates = v.players.filter(x => x.status === 'in' && x.at === t.at), i = mates.indexOf(t), n = mates.length, a = i / n * 6.28 + .6, dx = n > 1 ? Math.cos(a) * .3 : .02, dz = n > 1 ? Math.sin(a) * .3 : .3, goal = `${t.at}|${n > 1 ? i : ''}|${n}`;
       if (w.goal !== goal) { const same = w.goal.split('|')[0] === t.at; w.goal = goal; if (first) { const at = spot(t.at); w.model.position.set(at.x + dx, 0, at.z + dz); } else { if (same && w.queue.length) w.queue.pop(); w.queue.push({ k: t.at, dx, dz }); walk(w, w.model, 520, .16); } }
@@ -214,7 +228,7 @@ export function createRuin(canvas, { onTap, onLook, calm = () => false }) {
     // The Listener: it crawls, but a catch is a pounce, after which it slips away under the floor.
     const bite = news.find(e => e.type === 'hurt' && e.why === 'listener');
     if (v.listener) {
-      const b = beasts; if (!b.at) { const at = spot(v.listener); b.body.visible = true; b.key = v.listener; b.body.position.set(at.x, first ? 0 : -1.2, at.z); if (!first) { b.busy = true; run(1100, x => { b.body.position.y = -1.2 + out(x) * (1.2 + heightOf(v.listener)); }, () => { b.busy = false; walk(b, b.body, 620, .05); }); wave(at.clone().setY(WATER + .03), '#ff9ad0', 2, 1500); burst(at, '#bfe9e6', 26, 2.6); } }
+      const b = beasts; if (!b.at) { const at = spot(v.listener); b.body.visible = true; b.key = v.listener; b.body.position.set(at.x, first ? 0 : -1.2, at.z); if (!first) { b.busy = true; run(1100, x => { b.body.position.y = -1.2 + out(x) * (1.2 + heightOf(v.listener)); }, () => { b.busy = false; walk(b, b.body, 620, .05); }); wave(at.clone().setY(WATER + .03), '#ff9ad0', 2, 1500); burst(at, '#7f9150', 26, 2.6); } }
       if (bite && b.at) { const prey = v.players[bite.seat]; b.queue.push({ k: prey.at, how: 'pounce' }, { k: v.listener, how: 'dive' }); } else if (b.at && b.at !== v.listener) b.queue.push({ k: v.listener, dz: -.2 });
       b.at = v.listener; walk(b, b.body, 900, .05);
     }
@@ -236,12 +250,12 @@ export function createRuin(canvas, { onTap, onLook, calm = () => false }) {
   function reset() { for (const it of rooms.values()) free(it.group); for (const t of thieves.values()) free(t.model); for (const g of gems.values()) free(g.group); for (const r of rattles.values()) free(r); for (const m of [rooms, thieves, gems, rattles]) m.clear(); acts.clear(); loops.clear(); beasts.at = null; beasts.queue = []; beasts.busy = false; beasts.body.visible = false; last = 0; glance = null; following = true; Object.assign(want, { yaw: 0, tilt: .92, far: near() }); jump = true; }
 
   // ---- the loop. It rests when hidden, and slows down when nothing is happening.
-  let raf = 0, before = 0, slow = 0, jump = true, after = null, busyUntil = 0, skipped = 0;
+  let bubble = 0, ticks = 0, lit = [], raf = 0, before = 0, slow = 0, jump = true, after = null, busyUntil = 0, skipped = 0;
   const wake = () => { busyUntil = performance.now() + 700; if (!raf && !document.hidden) { before = performance.now(); raf = requestAnimationFrame(frame); } };
   document.addEventListener('visibilitychange', () => { if (!document.hidden && view) wake(); });
   function resize() { const b = canvas.parentElement.getBoundingClientRect(); if (!b.width || !b.height) return false; if (b.width !== W || b.height !== H) { W = b.width; H = b.height; gl.setPixelRatio(ratio); gl.setSize(W, H, false); cam.aspect = W / H; cam.updateProjectionMatrix(); if (following) want.far = near(); } return true; }
   function frame(now) {
-    raf = 0; if (!canvas.isConnected || canvas.hidden || !resize()) return; const active = acts.size || now < busyUntil || flecks.some(f => f.life > 0);
+    raf = 0; if (!canvas.isConnected || canvas.hidden || !resize()) return; const active = [...acts].some(a => !a.idle) || now < busyUntil || flecks.some(f => f.life > 0);
     if (!active && now - before < 40) { raf = requestAnimationFrame(frame); return; } // about 24 pictures a second at rest
     const gap = now - before, dt = Math.min(.05, gap / 1000); before = now; clock += dt;
     if (active && gap > 45 && gap < 400) { if (++slow > 40 && ratio > 1) { ratio = Math.max(1, ratio - .5); slow = 0; W = 0; } else if (slow > 90 && gl.shadowMap.enabled) { gl.shadowMap.enabled = false; sun.castShadow = false; solid.needsUpdate = true; } } else slow = Math.max(0, slow - 1);
@@ -249,20 +263,30 @@ export function createRuin(canvas, { onTap, onLook, calm = () => false }) {
     sea.material.uniforms.t.value = clock;
     for (const g of gems.values()) { g.gem.rotation.y = clock * 1.2; const s = Math.max(1, eye.far / 11); g.gem.scale.setScalar(s); g.gem.position.y = .5 + s * .14 + Math.sin(clock * 1.8) * .05; g.n.scale.set(.72 * s, .45 * s, 1); g.n.position.y = g.gem.position.y + .5 * s; }
     for (const [seat, w] of thieves) { const b = w.model.userData.body; b.rotation.z = w.stride ? Math.sin(clock * 22) * .09 : 0; b.position.y = w.stride ? 0 : Math.sin(clock * 2 + seat) * .008; if (!w.busy && !w.gone) w.model.position.y = heightOf(w.key); if (w.bag) w.bag.rotation.y = clock * 2; }
-    for (const [k, m] of rattles) if (!acts.size) m.position.y = heightOf(k);
+    for (const [k, m] of rattles) if (!active) m.position.y = heightOf(k);
     { const b = beasts, l = b.body.userData.legs; l.forEach((x, i) => { x.rotation.y = x.userData.y + (b.stride ? Math.sin(clock * 15 + i * 2.4) * .3 : 0); x.rotation.x = b.stride ? Math.sin(clock * 15 + i * 2.4 + 1.5) * .14 : Math.sin(clock * 1.5 + i) * .03; }); if (!b.busy && b.at) b.body.position.y = heightOf(b.key) + Math.sin(clock * 1.3) * .015; }
     for (const m of rings.children) m.material.opacity = .55 + Math.sin(clock * 4) * .3;
     for (let i = 0; i < 160; i++) { const f = flecks[i]; if (f.life <= 0) continue; f.life -= dt * 1.1; f.v.y -= 6.5 * dt; f.p.addScaledVector(f.v, dt); if (f.life <= 0) bits.setMatrixAt(i, Z); else bits.setMatrixAt(i, M.compose(f.p, Q.setFromEuler(E.set(f.r, f.r + clock * 3, 0)), new T.Vector3().setScalar(f.size * Math.min(1, f.life * 2)))); } bits.instanceMatrix.needsUpdate = true;
     const mine = thieves.get(me)?.model.position;
     if (glance && clock > glanceEnd) glance = null;
     if (following) { const to = glance ?? mine ?? [...thieves.values()][0]?.model.position; if (to) { want.x = to.x; want.z = to.z; } }
-    const ease = jump || calm() ? 1 : 1 - Math.exp(-dt * (fingers.size ? 22 : 5)); jump = false; for (const k in eye) eye[k] += (want[k] - eye[k]) * ease;
-    if (mine) lamp.position.set(mine.x + .25, mine.y + 1.15, mine.z + .35); lamp.visible = !!mine;
+    const ease = jump || calm() ? 1 : 1 - Math.exp(-dt * (fingers.size ? 22 : 5)); const jumped = jump; jump = false; for (const k in eye) eye[k] += (want[k] - eye[k]) * ease;
+    const flick = (i, much) => 1 + (Math.sin(clock * 11 + i * 5) + Math.sin(clock * 17.3 + i * 9) * .6) * much * (calm() ? 0 : 1);
+    if (mine) lamp.position.set(mine.x + .25, mine.y + 1.2, mine.z + .35); lamp.intensity = mine ? 4.4 * flick(1, .035) : 0;
+    { let i = 0; for (const [seat, w] of thieves) if (seat !== me && i < 3) { const l = others[i++], p = w.model.position; l.position.set(p.x + .2, p.y + .9, p.z + .2); l.intensity = 1.9 * flick(i, .05); } while (i < 3) others[i++].intensity = 0; }
+    if (!(++ticks % 12) || jumped) { // which torches are close enough to matter
+      lit = []; for (const it of rooms.values()) { const f = it.group.userData.flame; if (f) { const g = it.group.position, x = g.x + f[0], z = g.z + f[2]; lit.push([Math.hypot(x - eye.x, z - eye.z), x, it, z]); } } lit.sort((a, b) => a[0] - b[0]);
+    }
+    flames.forEach((l, i) => { const f = lit[i]; if (f) l.position.set(f[1] * .97 + f[2].group.position.x * .03, f[2].group.position.y + .75, f[3] * .97 + f[2].group.position.z * .03); l.intensity = f ? 1.5 * flick(i + 4, .1) : 0; });
+    halo.opacity = .5 * flick(3, .06);
+    if (!calm() && clock > bubble) { bubble = clock + .5 + Math.random() * 1.1; const a = Math.random() * 6.3, d = 1 + Math.random() * eye.far * .5; wave(new T.Vector3(eye.x + Math.cos(a) * d, WATER + .025, eye.z + Math.sin(a) * d), '#8d9c55', .16 + Math.random() * .16, 1500); }
+    { const b = beasts.body; dread.intensity = b.visible ? 1.5 + Math.sin(clock * 2.2) * .5 : 0; dread.position.set(b.position.x, b.position.y + .8, b.position.z); }
+    const wide = Math.max(1, eye.far / 9); for (const m of mist) { const u = m.userData; u.a += dt * u.s; m.position.set(eye.x + Math.cos(u.a) * u.r * 4 * wide, .12, eye.z + Math.sin(u.a * 1.3) * u.r * 3.4 * wide); }
     // The signs along the bottom cover some of the picture, so aim a little lower than the middle.
     const drop = (pad.low - pad.top) / 2 * 2 * eye.far * Math.tan(cam.fov * Math.PI / 360) / H, sx = Math.sin(eye.yaw), cz = Math.cos(eye.yaw), tx = eye.x + sx * drop, tz = eye.z + cz * drop;
     cam.position.set(tx + sx * Math.cos(eye.tilt) * eye.far, Math.sin(eye.tilt) * eye.far, tz + cz * Math.cos(eye.tilt) * eye.far); cam.lookAt(tx, 0, tz);
     if (shake > .01) { cam.position.x += (Math.random() - .5) * shake * .16; cam.position.y += (Math.random() - .5) * shake * .16; shake *= Math.exp(-dt * 6); }
-    sun.target.position.set(eye.x, 0, eye.z); sun.position.set(eye.x - 5, 10, eye.z - 4); world.fog.near = eye.far + 5; world.fog.far = eye.far + 26;
+    sun.target.position.set(eye.x, 0, eye.z); sun.position.set(eye.x - 5, 10, eye.z - 4); world.fog.near = eye.far + 1.5; world.fog.far = eye.far + 13 + span * 1.6 * Math.max(0, eye.far / 12 - .6);
     gl.render(world, cam); after?.();
     raf = requestAnimationFrame(frame); if (calm() && !active) { cancelAnimationFrame(raf); raf = 0; }
   }
@@ -276,6 +300,8 @@ export function createRuin(canvas, { onTap, onLook, calm = () => false }) {
     /** A point part of the way from one room to another, for signs that should not hide either. */
     between(a, b, part, up = 0) { const s = spot(a).lerp(spot(b), part); P.set(s.x, up, s.z).project(cam); return { x: (P.x + 1) / 2 * W, y: (1 - P.y) / 2 * H, behind: P.z > 1 }; },
     onFrame(f) { after = f; }, margins(top, low) { pad = { top, low }; },
+    /** How many rooms away the Listener is, or 99. */
+    get danger() { const m = thieves.get(me)?.model.position; return m && beasts.body.visible ? m.distanceTo(beasts.body.position) / R3 : 99; },
     get following() { return following; }, get size() { return { W, H }; },
     follow() { following = true; glance = null; Object.assign(want, { far: near(), tilt: .92, yaw: turnTo(want.yaw, 0) }); onLook?.(true); wake(); },
     overview() { following = false; glance = null; Object.assign(want, { x: 0, z: 0, far: whole(), tilt: 1.2, yaw: turnTo(want.yaw, 0) }); onLook?.(false); wake(); },

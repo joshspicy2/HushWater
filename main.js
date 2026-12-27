@@ -155,7 +155,7 @@ function draw3d(p, my) {
 }
 function placeSigns() { // after every picture: keep the badges on their rooms, and the signs at the edge
   const { W, H } = deep.size, low = H < 480 ? 50 : 92, put = (e, x, y) => { e.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) translate(-50%,-50%)`; };
-  deep.margins(H < 400 ? 40 : 56, low);
+  deep.margins(H < 400 ? 40 : 56, low); $('far').classList.toggle('near', deep.danger < 2.3);
   const from = v?.players[v.me].at, small = deep.roomSize < 62; // too far away to tap one room: a tap brings you closer
   for (const e of $('tags').children) { const s = deep.between(from, e.dataset.at, deep.roomSize < 110 ? .8 : .6, .1); e.hidden = small || s.behind || s.x < 0 || s.y < 40 || s.x > W || s.y > H; put(e, s.x, s.y); }
   for (const e of $('far').children) {
