@@ -27,7 +27,7 @@
 <main id="season" hidden></main>
 <div id="game" hidden>
   <header id="thieves"></header>
-  <section id="ruin"><svg id="board" role="group" aria-label="The ruin"><g id="rooms"></g><g id="pawns"></g><g id="marks"></g></svg>
+  <section id="ruin"><svg id="board" role="group" aria-label="The ruin"><g id="rooms"></g><g id="pawns"></g><g id="marks"></g></svg><canvas id="deep" tabindex="0" aria-label="The ruin in 3D. Drag to look around, pinch or scroll to zoom." hidden></canvas><div id="far" aria-hidden="true"></div><div id="tags" role="group" aria-label="Rooms you can step into"></div>
     <p id="tide"></p><div id="tools"><button id="zoom" class="plain"></button><button id="pause" class="plain">Menu</button></div><div id="snare"></div>
     <div id="call" aria-hidden="true"></div><div id="low"><div id="deed"></div><div id="news" aria-hidden="true"></div></div><p id="said" class="sr" aria-live="polite"></p></section>
   <aside id="shop"><h2><span>Market <small id="purse"></small></span><button id="shut" class="plain">Close</button></h2><div id="row"></div></aside>
@@ -35,7 +35,7 @@
 </div>
 <dialog id="help"><h2>How to play</h2>
   <p><b>Win</b> by having the most points. Relics, pearls and good cards all count, and the first thieves out get a bonus.</p>
-  <p><b>On your turn</b> play cards from your hand for steps, pearls and quiet. Tap a glowing room to move there: the number is its cost in steps, and the pink number is the noise it makes. Spend pearls in the Market to add better cards to your deck.</p>
+  <p><b>On your turn</b> play cards from your hand for steps, pearls and quiet. Tap a glowing room to move there. Drag to look around, pinch or scroll to zoom, twist two fingers to turn, and tap Follow me to come back. On a room: the number is its cost in steps, and the pink number is the noise it makes. Spend pearls in the Market to add better cards to your deck.</p>
   <p><b>New rooms</b> appear when you walk into the dark. You choose which way they face. Opening one costs an extra step and makes 1 noise. Squeezing through a wall costs an extra step and makes 2.</p>
   <p><b>The Listener</b> moves at the end of every round toward the noisiest thief. If it reaches you, you lose <span data-catch></span> air. It gets faster each time someone takes a relic.</p>
   <p><b>The water</b> starts rising in round <span data-start-water></span>, or <span data-warning></span> rounds after the first thief gets out if that is sooner. It takes the outer rooms first, then one more ring every <span data-every></span> rounds.</p>
@@ -49,7 +49,7 @@
   <p><b>A season</b> is five races against the same bots. Get out and your whole deck comes home; run out of air and the cards you bought stay down there. Between races you sort your deck and spend drips in the Dry Room.</p></details>
   <button class="go" data-close>Got it</button></dialog>
 <dialog id="rest"><h2>Taking a breath</h2><p id="restnote"></p>
-  <div class="stack"><button class="go hot" data-close>Keep playing</button><button class="go" data-help>How to play</button><button class="go" data-menu>Leave the race</button></div></dialog>
+  <div class="stack"><button class="go hot" data-close>Keep playing</button><button class="go" id="look"></button><button class="go" data-help>How to play</button><button class="go" data-menu>Leave the race</button></div></dialog>
 <dialog id="moved"><h2>Playing elsewhere</h2><p>This seat is now open in another tab, so this one has stopped.</p><button class="go" data-back>Play here instead</button></dialog>
 <dialog id="end"></dialog>
 <script type="module" src="./main.js"></script>

@@ -2,6 +2,7 @@ import { newGame, act, viewFor, passage, ring, price, parse, HOME, sizeOf, MAX_A
 import * as engine from './src/engine.js';
 import { botAct } from './src/bot.js';
 import { CARDS, cardLines } from './src/cards.js';
+import { paceOf } from './src/pace.js';
 import { seasonRun } from './season.js';
 import { rattle, COLORS, hex, room, thief, listener, gem, scene, sign } from './art.js';
 
@@ -31,23 +32,23 @@ function tellHost(m) {
   if (ws?.readyState === 1) return ws.send(JSON.stringify(m));
   warn = 'Not connected yet. One moment.'; draw();
 }
-// Bots pause longest after the things worth noticing.
-const PAUSE = { play: 170, relic: 1300, escaped: 1300, lost: 1300, hurt: 1100, buy: 750, dare: 1000, grab: 900, cavein: 1000, found: 700, move: 520 };
+// Bots pause longest after the things worth noticing (src/pace.js).
+let paced = 0;
 function show() {
   v = viewFor(game, 0); if (game.season) run.keep(game); else store.set('hushwater-race-2', game.over ? null : game); clearTimeout(timer);
   if (mine()) hurry = false;
-  draw();
+  draw(); const linger = paceOf(v.log, paced); paced = v.log.at(-1)?.id ?? 0;
   if (!game.over && game.turn !== 0) timer = setTimeout(() => {
     const at = game.turn, r = act(game, at, botAct(viewFor(game, at)));
     game = r.state ?? act(game, at, game.pending ? { type: 'turn', option: 0 } : { type: 'end' }).state; show();
-  }, hurry ? 30 : v.players[0].status === 'in' ? PAUSE[v.log.at(-1)?.type] ?? 600 : 180);
+  }, hurry ? 30 : v.players[0].status === 'in' ? linger : Math.min(linger, 900));
 }
 function begin(state) {
   if (ws) { const old = ws; ws = null; old.close(); keepSeat(null); }
   game = state; v = null; enter(); show();
 }
 function enter() {
-  whole = wide(); opening = true; warn = ''; hurry = false; seen = 0; wasMine = false; eye = null;
+  whole = wide(); opening = true; warn = ''; hurry = false; seen = 0; paced = 0; wasMine = false; eye = null; fresh = true;
   $('menu').hidden = true; $('game').hidden = false; $('pawns').innerHTML = ''; $('call').innerHTML = ''; $('shop').classList.remove('open');
   for (const d of document.querySelectorAll('dialog[open]')) d.close();
 }
@@ -72,7 +73,7 @@ function draw() {
   const reach = drawRuin(p, my), left = waterIn(v);
   $('tide').innerHTML = `<b>Round ${v.round}</b> ${v.water <= 0 ? 'The ruin is under water' : left === 1 ? 'Water rises after this round' : `Water rises in ${left} rounds`}`;
   $('tide').classList.toggle('soon', left <= 2);
-  $('zoom').textContent = whole ? 'Closer' : 'Whole ruin';
+  zoomLabel();
   drawNews(p, my);
 
   const here = v.rooms[p.at], b = [], deed = [];
@@ -120,8 +121,53 @@ function lookAt(to) {
   const go = t => { const x = Math.min(1, Math.max(0, (t - t0) / 380)), e = 1 - (1 - x) ** 3; set(from.map((n, i) => n + (to[i] - n) * e)); if (x < 1) roll = requestAnimationFrame(go); };
   roll = requestAnimationFrame(go);
 }
+/** Every step this thief could take now, with its price in words. */
+function movesFor(p, my) {
+  if (!my || v.pending) return [];
+  return [0, 1, 2, 3, 4, 5].map(d => ({ d, w: passage(v, p.at, d, p.slip) })).filter(({ w }) => w && w.cost <= p.steps).map(({ d, w }) => {
+    const trap = (v.rooms[w.to]?.trap ?? v.me) !== v.me, loudness = noiseOf(v, p, w);
+    return { ...w, d, trap, loudness, why: `${w.fresh ? 'Open a new room' : 'Move'}${w.wall ? ' through the wall' : ''}, ${many(w.cost, 'step')}${loudness ? `, ${loudness} noise` : ''}${trap ? `, sets off ${esc(v.players[v.rooms[w.to].trap].name)}'s rattle` : ''}` };
+  });
+}
+
+// ---- the ruin in 3D, with the flat map behind it for devices that can't, or people who would rather not
+let deep = null, deepLoading = null, flat = !!store.get('hushwater-flat'), fresh = true, reachable = [];
+function in3d() {
+  if (flat) return false; if (deep) return true;
+  deepLoading ??= import('./ruin3d.js').then(m => {
+    deep = m.createRuin($('deep'), { calm: () => still.matches, onLook: zoomLabel, onTap: k => {
+      if (!v || !mine()) return; if (v.pending) { if (k === v.pending.at) { turned++; draw(); } return; }
+      const m = reachable.find(x => x.to === k); if (deep.roomSize < 62) return deep.follow(); if (m) { $('call').innerHTML = ''; turned = 0; send({ type: 'move', dir: m.d }); }
+    } });
+    deep.onFrame(placeSigns); if (v) draw();
+  }).catch(e => { console.warn('3D is not available here, so the flat map is used.', e); flat = true; $('look').hidden = true; if (v) draw(); });
+  return false;
+}
+function zoomLabel() { $('zoom').textContent = flat || !deep ? (whole ? 'Closer' : 'Whole ruin') : deep.following ? 'Whole ruin' : 'Follow me'; $('look').textContent = flat ? 'Show the ruin in 3D' : 'Show the flat map'; }
+function draw3d(p, my) {
+  reachable = movesFor(p, my); if (v.pending) turned %= v.pending.options.length;
+  deep.draw(v, { moves: reachable, doors: v.pending?.options[my ? turned : 0], hurry, fresh }); fresh = false;
+  $('tags').innerHTML = reachable.map(m => `<button class="tag3${m.trap ? ' snap' : ''}${m.wall ? ' wall' : ''}" data-dir="${m.d}" data-at="${m.to}" aria-label="${m.why}" title="${m.why}"><b>${m.cost}</b>${m.loudness ? `<i>${sign(m.trap ? 'rattle' : 'noise')}${m.loudness}</i>` : ''}</button>`).join('');
+  const far = p.relic || p.status !== 'in' ? [[HOME, 'home', sign('step'), '']] : Object.values(v.relics).map(r => [r.at, 'gem', sign('relic'), r.value]);
+  if (v.listener) far.push([v.listener, 'ear', `<svg viewBox="-60 -72 120 124" aria-hidden="true">${listener()}</svg>`, '']);
+  $('far').innerHTML = far.map(([k, c, art, n]) => `<span class="${c}" data-at="${k}"><u></u>${art}${n ? `<b>${n}</b>` : ''}</span>`).join('');
+  return reachable.length;
+}
+function placeSigns() { // after every picture: keep the badges on their rooms, and the signs at the edge
+  const { W, H } = deep.size, low = H < 480 ? 50 : 92, put = (e, x, y) => { e.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) translate(-50%,-50%)`; };
+  deep.margins(H < 400 ? 40 : 56, low);
+  const from = v?.players[v.me].at, small = deep.roomSize < 62; // too far away to tap one room: a tap brings you closer
+  for (const e of $('tags').children) { const s = deep.between(from, e.dataset.at, deep.roomSize < 110 ? .8 : .6, .1); e.hidden = small || s.behind || s.x < 0 || s.y < 40 || s.x > W || s.y > H; put(e, s.x, s.y); }
+  for (const e of $('far').children) {
+    const s = deep.place(e.dataset.at, .5), cx = W / 2, cy = (70 + H - low) / 2, dx = (s.x - cx) * (s.behind ? -1 : 1), dy = (s.y - cy) * (s.behind ? -1 : 1), f = Math.max(Math.abs(dx) / (cx - 30), Math.abs(dy) / (cy - 70 - 24));
+    e.hidden = !s.behind && (f <= 1.06 || (s.x > 22 && s.x < W - 22 && s.y > 76 && s.y < H - 40)); if (e.hidden) continue; let x = cx + dx / f, y = cy + dy / f; if (x > W - 170 && y < 124 && !$('snare').hidden) y = 124;
+    put(e, x, y); e.firstChild.style.transform = `rotate(${Math.atan2(dy, dx).toFixed(2)}rad)`;
+  }
+}
 /** Draws the ruin and returns how many rooms you can step into. */
 function drawRuin(p, my) {
+  const deepOn = in3d(); $('deep').hidden = $('tags').hidden = $('far').hidden = !deepOn; $('board').toggleAttribute('hidden', deepOn);
+  if (deepOn) return draw3d(p, my);
   const box = $('ruin').getBoundingClientRect(), ratio = Math.max(1, box.width) / Math.max(1, box.height);
   const size = sizeOf(v); let cx = 0, cy = 0, h = S * (3 * size + 2.6), w = S * (Math.sqrt(3) * (2 * size + 1) + .55);
   if (!whole) { const f = p.status === 'in' ? p.at : v.players.find(x => x.status === 'in')?.at ?? HOME; [cx, cy] = at(f); w = S * 7.4; h = S * 6.4; }
@@ -144,11 +190,8 @@ function drawRuin(p, my) {
   for (const r of Object.values(v.relics)) o += `<g transform="${tr(r.at)}">${v.rooms[r.at] ? '' : '<circle r="56" fill="#ff7fc4" opacity=".2"/>'}<g transform="translate(0 ${busy(r.at) ? -30 : v.rooms[r.at]?.trap === undefined ? -8 : -20})${tiny ? ' scale(1.5)' : ''}">${gem(r.value)}${r.under?.length ? `<text x="34" y="-14" font-family="Rakkas,serif" font-size="30" fill="#fff" stroke="#3b0d28" stroke-width="6" paint-order="stroke">+${r.under.length}</text>` : ''}</g></g>`;
   const traps = Object.entries(v.rooms).filter(([, r]) => r.trap !== undefined).map(([k, r]) => `<g transform="${tr(k)}">${rattle(COLORS[r.trap], r.trap === v.me, tiny ? Math.min(2.3, .34 * u) : 1)}</g>`).join('');
   let marks = '', badges = '', reach = 0;
-  if (my && !v.pending) for (let d = 0; d < 6; d++) {
-    const w = passage(v, p.at, d, p.slip); if (!w || w.cost > p.steps) continue;
+  for (const { d, trap, loudness, why, ...w } of movesFor(p, my)) {
     reach++;
-    const trap = (v.rooms[w.to]?.trap ?? v.me) !== v.me, loudness = noiseOf(v, p, w);
-    const why = `${w.fresh ? 'Open a new room' : 'Move'}${w.wall ? ' through the wall' : ''}, ${many(w.cost, 'step')}${loudness ? `, ${loudness} noise` : ''}${trap ? `, sets off ${esc(v.players[v.rooms[w.to].trap].name)}'s rattle` : ''}`;
     o += `<g class="can"${tiny ? '' : ` data-dir="${d}" role="button" tabindex="0" aria-label="${why}"`} transform="${tr(w.to)}"><title>${why}</title><polygon points="${hex(94)}" fill="#0000"/><polygon class="spot" points="${hex(86)}" fill="none" stroke="${w.wall ? '#ffb199' : '#fff'}" stroke-width="8"${w.wall ? ' stroke-dasharray="18 14"' : ''}/></g>`;
     const ink = trap ? '#3b0d28' : '#ff9ad0'; // a rattle fills the noise half of the badge, so nobody walks into one unwarned
     if (!tiny) badges += `<g transform="${tr(w.to)} translate(0 -62) scale(${Math.max(1, .42 * u).toFixed(2)})"><rect x="${loudness ? -46 : -23}" y="-21" width="${loudness ? 92 : 46}" height="42" rx="12" fill="#08262c" stroke="#e2d3bd" stroke-width="2"/>${trap ? '<path d="M-6-21H34a12 12 0 0 1 12 12V9a12 12 0 0 1-12 12H-6Z" fill="#ff7fc4"/>' : ''}<text x="${loudness ? -25 : 0}" text-anchor="middle" y="11" font-family="Rakkas,Georgia,serif" font-size="34" fill="#fff">${w.cost}</text>${loudness ? `<g color="${ink}">${sign(trap ? 'rattle' : 'noise', 'x="-6" y="-12" width="24" height="24"')}</g><text x="31" text-anchor="middle" y="11" font-family="Rakkas,Georgia,serif" font-size="34" fill="${ink}">${loudness}</text>` : ''}</g>`;
@@ -292,7 +335,8 @@ document.addEventListener('click', e => {
 });
 document.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.dataset?.dir) { e.preventDefault(); turned = 0; send({ type: 'move', dir: +e.target.dataset.dir }); } });
 $('shut').onclick = () => $('shop').classList.remove('open');
-$('zoom').onclick = () => { whole = !whole; draw(); };
+$('zoom').onclick = () => { if (deep && !flat) deep.following ? deep.overview() : deep.follow(); else { whole = !whole; draw(); } };
+$('look').onclick = () => { flat = !flat; store.set('hushwater-flat', flat || null); fresh = true; $('rest').close(); draw(); zoomLabel(); };
 $('pause').onclick = () => { $('restnote').textContent = game ? (game.over ? 'This race is over.' : 'If you leave, you can continue this race from the menu.') : 'If you leave, a bot takes your place at this table.'; $('rest').showModal(); };
 // A dialog tapped outside its edges closes, except the one that says you moved.
 for (const id of ['help', 'rest']) $(id).addEventListener('click', e => { if (e.target === $(id)) $(id).close(); });
@@ -334,7 +378,7 @@ function offerResume() {
   $('resume').hidden = !saved; $('resume').onclick = () => begin(saved);
 }
 const run = seasonRun({ page: $('menu'), row: $('seasonmenu'), screen: $('season'), begin, toMenu: leave });
-$('scene').innerHTML = scene();
+$('scene').innerHTML = scene(); in3d();
 document.querySelector('[data-catch]').textContent = CATCH;
 document.querySelector('[data-start-water]').textContent = WATER_START;
 document.querySelector('[data-warning]').textContent = WATER_WARNING;

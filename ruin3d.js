@@ -1,0 +1,285 @@
+// The ruin in 3D: open-topped stone rooms standing in dark water. Every model is built here from simple shapes.
+// Draws only. It is told what is true by draw(), works out what changed, and plays it. The rules are in src/engine.js.
+import * as T from './three-module.js';
+import { COLORS } from './art.js';
+
+const R3 = Math.sqrt(3), WATER = -0.17, SUNK = -0.36;
+const parse = k => k.split(',').map(Number);
+const spot = k => { const [q, r] = parse(k); return new T.Vector3(R3 * (q + r / 2), 0, 1.5 * r); };
+const ringOf = k => { const [q, r] = parse(k); return Math.max(Math.abs(q), Math.abs(r), Math.abs(q + r)); };
+const hexAt = (x, z) => { // the room under a point on the floor
+  const r = z / 1.5, q = x / R3 - r / 2, s = -q - r; let a = Math.round(q), b = Math.round(r); const c = Math.round(s);
+  const da = Math.abs(a - q), db = Math.abs(b - r), dc = Math.abs(c - s); if (da > db && da > dc) a = -b - c; else if (db > dc) b = -a - c; return `${a || 0},${b || 0}`;
+};
+const chance = seed => { let h = 7; for (const c of String(seed)) h = Math.imul(h ^ c.charCodeAt(0), 0x5bd1e995) ^ h >>> 13; return () => { h = Math.imul(h ^ h >>> 15, 0x2c1b3c6d); h ^= h >>> 12; return (h >>> 0) / 4294967296; }; };
+const out = x => 1 - (1 - x) ** 3, inout = x => x < .5 ? 2 * x * x : 1 - (2 - 2 * x) ** 2 / 2;
+const turnTo = (from, to) => from + Math.atan2(Math.sin(to - from), Math.cos(to - from));
+
+// ---- shapes. A model is a list of [geometry, colour, x, y, z, turn y, turn x, turn z] joined into one mesh.
+const box = (w, h, d) => new T.BoxGeometry(w, h, d), ball = (r, n = 8) => new T.SphereGeometry(r, n, Math.max(4, n - 2)), rod = (a, b, h, n = 7) => new T.CylinderGeometry(a, b, h, n);
+function join(parts) {
+  const pos = [], nor = [], col = [], m = new T.Matrix4(), e = new T.Euler(), q = new T.Quaternion(), one = new T.Vector3(1, 1, 1), c = new T.Color();
+  for (const [geo, tint, x = 0, y = 0, z = 0, ry = 0, rx = 0, rz = 0] of parts) {
+    const g = geo.index ? geo.toNonIndexed() : geo; g.applyMatrix4(m.compose(new T.Vector3(x, y, z), q.setFromEuler(e.set(rx, ry, rz, 'YXZ')), one)); g.computeVertexNormals();
+    pos.push(...g.attributes.position.array); nor.push(...g.attributes.normal.array); c.set(tint);
+    for (let i = 0; i < g.attributes.position.count; i++) col.push(c.r, c.g, c.b);
+    g.dispose(); geo.dispose();
+  }
+  const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new T.Float32BufferAttribute(nor, 3)); g.setAttribute('color', new T.Float32BufferAttribute(col, 3)); return g;
+}
+const solid = new T.MeshLambertMaterial({ vertexColors: true }), glow = new T.MeshBasicMaterial({ vertexColors: true });
+function mesh(parts, mat = solid, shadow = true) { const m = new T.Mesh(join(parts), mat); m.castShadow = shadow; m.receiveShadow = shadow; return m; }
+
+const FLOOR = { landing: '#e9d6b4', vault: '#d9a9c4', spring: '#a9cfca', moss: '#a3b07e', chimes: '#d9b878', peddler: '#d8a583' };
+function slab(r0, r1, a0, a1, h) { // one wedge of paving
+  const s = new T.Shape(), p = (r, a) => [r * Math.cos(a), r * Math.sin(a)];
+  s.moveTo(...p(r0, a0)); s.lineTo(...p(r1, a0)); s.lineTo(...p(r1, a1)); s.lineTo(...p(r0, a1)); s.closePath();
+  return new T.ExtrudeGeometry(s, { depth: h, bevelEnabled: false }).rotateX(Math.PI / 2);
+}
+function props(kind, r, some) {
+  const wood = '#8a5434', dark = '#4a2c1a';
+  switch (kind) {
+    case 'pearls': return r.used ? [] : Array.from({ length: (r.n ?? 2) + 1 }, (_, i) => [ball(.075), i % 2 ? '#fff' : '#f1e3f2', Math.cos(i * 2.2) * .24, .07, Math.sin(i * 2.2) * .22]);
+    case 'spring': return [[rod(.3, .34, .16, 12), '#8fa7a5', 0, .08], [rod(.24, .24, .02, 12), '#6fe0e2', 0, .165], [rod(.05, .08, .26, 7), '#b7cac6', 0, .16], [ball(.07), '#d8fffb', 0, .32]];
+    case 'chimes': return [[rod(.03, .04, .62), dark, -.32, .31], [rod(.03, .04, .62), dark, .32, .31], [box(.76, .05, .06), wood, 0, .62], ...[-.21, -.07, .07, .21].map((x, i) => [rod(.028, .028, .22 + (i % 3) * .07), '#f0c04a', x, .47 - (i % 3) * .035])];
+    case 'moss': return Array.from({ length: 9 }, (_, i) => [ball(.07 + some() * .1, 6), ['#6b8f3c', '#7fa548', '#557531'][i % 3], (some() - .5) * .9, .02, (some() - .5) * .9]);
+    case 'peddler': return [...[-.3, .3].flatMap(x => [[rod(.025, .025, .6), dark, x, .3, -.18], [rod(.025, .025, .48), dark, x, .24, .2]]), [box(.66, .06, .22), wood, 0, .26, .16], ...[-2, -1, 0, 1, 2].map(i => [box(.15, .035, .56), i % 2 ? '#fbe6cf' : '#c8452f', i * .15, .56, 0, 0, .25]), [ball(.06), '#6fb7c9', -.15, .34, .16], [box(.1, .1, .1), '#e9c15a', .1, .34, .16, .5]];
+    case 'vault': return [[rod(.3, .36, .1, 6), '#a98a9d', 0, .05], [rod(.2, .24, .2, 6), '#c7a9bb', 0, .2], ...[0, 1, 2].map(i => [rod(.05, .07, .5 - i * .1, 6), '#b89bad', Math.cos(i * 2.1 + .5) * .56, .22, Math.sin(i * 2.1 + .5) * .56])];
+    case 'landing': return [[box(.62, .07, .3), dark, .36, .05, -.3, .5], [box(.6, .14, .05), wood, .43, .13, -.17, .5], [box(.6, .14, .05), wood, .29, .13, -.43, .5], [rod(.02, .025, .8), dark, .36, .45, -.3], [new T.ConeGeometry(.26, .55, 3, 1), '#fff6e6', .36, .55, -.3, .5]];
+    default: return some() < .5 ? [[box(.12, .08, .1), '#a8988a', .3, .04, -.2, some() * 3], [box(.08, .06, .09), '#94867b', .36, .03, -.06, some() * 3]] : [];
+  }
+}
+/** A room: six wedges of floor, a crumbling wall on each side with a gap for each doorway, a torch, and whatever is in it. */
+function roomModel(r, seed) {
+  const some = chance(seed), base = new T.Color(FLOOR[r.kind] ?? '#cdbca6'), parts = [], lit = [], tone = d => '#' + base.clone().offsetHSL(0, 0, d).getHexString();
+  parts.push([rod(.96, .8, .9, 6), '#5b5156', 0, -.52, 0]);
+  for (let i = 0; i < 6; i++) { const a = (i * 60 + 30) * Math.PI / 180; parts.push([slab(.4, .93, a + .025, a + Math.PI / 3 - .025, .06), tone((some() - .5) * .07)]); }
+  parts.push([rod(.41, .41, .06, 6), tone(.035), 0, -.03, 0]);
+  const torch = [0, 1, 2, 3, 4, 5].find(d => !r.doors.includes(d));
+  for (let d = 0; d < 6; d++) {
+    const a = d * Math.PI / 3, c = Math.cos(a), s = Math.sin(a), brick = (along, w, h) => parts.push([box(.13, h, w), ['#85777a', '#93858a', '#786b6f'][Math.floor(some() * 3)], c * .78 - s * along, h / 2 - .02, s * .78 + c * along, -a]);
+    if (r.doors.includes(d)) { brick(-.35, .17, .38 + some() * .1); brick(.35, .17, .38 + some() * .1); parts.push([box(.2, .03, .52), '#e8dcc6', c * .8, .012, s * .8, -a]); }
+    else for (const along of [-.3, 0, .3]) brick(along, .29, .24 + some() * .16);
+    if (d === torch && r.kind !== 'landing') { parts.push([rod(.018, .028, .28), '#4a2c1a', c * .7, .36, s * .7]); lit.push([new T.ConeGeometry(.05, .15, 6), '#ffb84d', c * .7, .57, s * .7], [new T.ConeGeometry(.026, .09, 6), '#fff1b8', c * .7, .55, s * .7]); }
+  }
+  parts.push(...props(r.kind, r, some));
+  const g = new T.Group(); g.add(mesh(parts)); if (lit.length) g.add(mesh(lit, glow, false));
+  if (r.kind === 'chest') {
+    g.add(mesh([[box(.42, .2, .28), '#a8683a', 0, .1], [box(.06, .21, .29), '#e9c15a', 0, .1]]));
+    const lid = mesh([[box(.44, .09, .3), '#c4824c', 0, .045, .15], [box(.07, .1, .31), '#e9c15a', 0, .045, .15]]); lid.position.set(0, .2, -.15); lid.rotation.x = r.used ? -1.9 : 0; lid.name = 'lid'; g.add(lid);
+  }
+  return g;
+}
+function thiefModel(tint) {
+  const c = new T.Color(tint), low = '#' + c.clone().offsetHSL(0, 0, -.12).getHexString(), g = new T.Group(), body = new T.Group();
+  const cloak = new T.LatheGeometry([[.22, 0], [.17, .16], [.12, .3], [.13, .38], [.09, .47], [.001, .5]].map(p => new T.Vector2(...p)), 9);
+  body.add(mesh([[cloak, tint], [new T.ConeGeometry(.07, .14, 6), low, -.04, .5, 0, 0, 0, .7], [ball(.085, 8), '#13191a', .065, .375, 0], [box(.05, .05, .1), low, 0, .25, .17], [box(.05, .05, .1), low, 0, .25, -.17], [rod(.02, .02, .1), '#4a2c1a', .16, .27, .19]]));
+  body.add(mesh([[ball(.016, 5), '#fff', .142, .39, .03], [ball(.016, 5), '#fff', .142, .39, -.03], [rod(.035, .035, .07, 6), '#ffd98a', .16, .19, .19]], glow, false));
+  body.scale.setScalar(1.3); g.add(body); g.userData.body = body; return g;
+}
+/** The Listener: a flat coiled shell, dark with pale ridges, slung low between eight long arched legs. No eyes, just two feelers. */
+function listenerModel() {
+  const g = new T.Group(), shell = [], legs = [], n = 30;
+  for (let i = 0; i < n; i++) { // the coil winds in and up, so it reads as a spiral from above
+    const f = i / n, a = f * 15.5, r = .34 * (1 - f) + .015, size = .16 * (1 - f * .72);
+    shell.push([box(size * 1.15, size * 1.1, .085), i % 3 ? '#4a2f55' : '#e9dbe0', Math.cos(a) * r - .06, .3 + f * .24, Math.sin(a) * r, -a + Math.PI / 2]);
+  }
+  shell.push([rod(.34, .22, .14, 12), '#2e1c38', -.06, .22], [ball(.12, 7), '#6b4460', .33, .24, 0]);
+  for (const s of [-1, 1]) shell.push([rod(.008, .018, .42, 5), '#6b4460', .5, .36, s * .1, 0, s * .35, -.9]);
+  g.add(mesh(shell)); g.add(mesh([-1, 1].map(s => [ball(.04, 7), '#ff7fc4', .67, .49, s * .17]), glow, false));
+  for (let i = 0; i < 8; i++) {
+    const side = i % 2 ? 1 : -1, row = Math.floor(i / 2), leg = mesh([[rod(.022, .03, .4, 5), '#3a2444', 0, .1, side * .16, 0, side * .95], [rod(.007, .022, .56, 5), '#c9b2bd', 0, -.02, side * .44, 0, side * -.42]]);
+    leg.position.set(-.26 + row * .17, .24, side * .16); leg.rotation.y = side * (row - 1.5) * .38; leg.userData.y = leg.rotation.y; g.add(leg); legs.push(leg);
+  }
+  g.scale.setScalar(1.12); g.userData.legs = legs; return g;
+}
+const gemModel = () => { const g = new T.Mesh(new T.OctahedronGeometry(.17, 0).scale(1, 1.25, 1), new T.MeshLambertMaterial({ color: '#ff7fc4', emissive: '#b02a78', flatShading: true })); g.castShadow = true; return g; };
+const rattleModel = c => mesh([[rod(.03, .03, .22), '#5a3a24', 0, .11], [rod(.13, .13, .08, 10), c, 0, .27, 0, 0, Math.PI / 2], [rod(.1, .1, .09, 10), '#fbe6cf', 0, .27, 0, 0, Math.PI / 2], [ball(.035, 6), c, -.17, .24], [ball(.035, 6), c, .17, .24]]);
+function numberSign(text) {
+  const c = document.createElement('canvas'); c.width = 128; c.height = 80; const x = c.getContext('2d'); x.font = '400 62px Rakkas,Georgia,serif'; x.textAlign = 'center'; x.lineWidth = 14; x.lineJoin = 'round'; x.strokeStyle = '#3b0d28'; x.strokeText(text, 64, 62); x.fillStyle = '#ffe3f2'; x.fillText(text, 64, 62);
+  const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; const s = new T.Sprite(new T.SpriteMaterial({ map: t, depthTest: false, transparent: true })); s.scale.set(.72, .45, 1); s.renderOrder = 5; return s;
+}
+
+/**
+ * canvas: where to draw. onTap(key): someone tapped the room at that place. onLook(following): the camera was let go or caught again.
+ * Throws if this device can't do 3D.
+ */
+export function createRuin(canvas, { onTap, onLook, calm = () => false }) {
+  const gl = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+  gl.shadowMap.enabled = true; gl.shadowMap.type = T.PCFSoftShadowMap; let ratio = Math.min(2, devicePixelRatio || 1);
+  const world = new T.Scene(), DEEP = '#0c3a42'; world.background = new T.Color(DEEP); world.fog = new T.Fog(DEEP, 10, 30);
+  const cam = new T.PerspectiveCamera(38, 1, .1, 120), sky = new T.HemisphereLight('#cfeeea', '#28444a', 1.55), sun = new T.DirectionalLight('#ffe3b4', 2.3);
+  sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024); sun.shadow.bias = -.0012; sun.shadow.normalBias = .02; for (const k of ['left', 'bottom']) sun.shadow.camera[k] = -8; for (const k of ['right', 'top']) sun.shadow.camera[k] = 8; sun.shadow.camera.far = 40;
+  const lamp = new T.PointLight('#ffb65c', 1.3, 3.4, 1.4); world.add(sky, sun, sun.target, lamp);
+  const sea = new T.Mesh(new T.PlaneGeometry(90, 90).rotateX(-Math.PI / 2), new T.ShaderMaterial({
+    transparent: true, fog: true, uniforms: T.UniformsUtils.merge([T.UniformsLib.fog, { t: { value: 0 } }]),
+    vertexShader: 'varying vec2 p;\n#include <fog_pars_vertex>\nvoid main(){vec4 w=modelMatrix*vec4(position,1.);p=w.xz;vec4 mvPosition=viewMatrix*w;gl_Position=projectionMatrix*mvPosition;\n#include <fog_vertex>\n}',
+    fragmentShader: 'uniform float t;varying vec2 p;\n#include <common>\n#include <fog_pars_fragment>\nvoid main(){float a=sin(p.x*1.6+t*.6+sin(p.y*1.3-t*.4)*1.4),b=sin(p.y*2.1-t*.5+sin(p.x*1.1+t*.3)*1.6);float n=sin(p.x*4.+p.y*3.+a*2.+t*.8)*sin(p.y*5.-p.x*2.+b*2.-t*.6);float s=smoothstep(.8,.99,n)*smoothstep(.1,1.4,a+b);vec3 c=mix(vec3(.012,.115,.15),vec3(.02,.21,.25),.5+.25*(a+b));gl_FragColor=vec4(mix(c,vec3(.45,.78,.78),s*.3),.82);\n#include <colorspace_fragment>\n#include <fog_fragment>\n}' }));
+  sea.position.y = WATER; world.add(sea);
+  let grid = null, gridSize = 0;
+  function outline(size) {
+    if (gridSize === size) return; gridSize = size; if (grid) { world.remove(grid); grid.geometry.dispose(); }
+    const pts = []; for (let q = -size; q <= size; q++) for (let r = -size; r <= size; r++) if (ringOf(`${q},${r}`) <= size) { const c = spot(`${q},${r}`); for (let i = 0; i < 6; i++) for (const j of [i, i + 1]) { const a = (j * 60 + 30) * Math.PI / 180; pts.push(c.x + Math.cos(a) * .94, WATER + .012, c.z + Math.sin(a) * .94); } }
+    grid = new T.LineSegments(new T.BufferGeometry().setAttribute('position', new T.Float32BufferAttribute(pts, 3)), new T.LineBasicMaterial({ color: '#3f8f95', transparent: true, opacity: .5 })); world.add(grid);
+  }
+
+  // ---- things that move
+  const acts = new Set(); // running animations: each is called with 0 to 1
+  let clock = 0, rush = 1;
+  const run = (ms, step, end) => { if (calm()) { step(1); end?.(); return; } const a = { t: 0, ms, step, end }; step(0); acts.add(a); return a; };
+  const rooms = new Map(), thieves = new Map(), gems = new Map(), rattles = new Map();
+  const free = o => { world.remove(o); o.traverse(x => { x.geometry?.dispose(); if (x.material && x.material !== solid && x.material !== glow) { x.material.map?.dispose(); x.material.dispose(); } }); };
+  const bits = new T.InstancedMesh(new T.BoxGeometry(1, 1, 1), new T.MeshLambertMaterial(), 160); bits.frustumCulled = false; world.add(bits);
+  const flecks = Array.from({ length: 160 }, () => ({ life: 0 })), M = new T.Matrix4(), Q = new T.Quaternion(), E = new T.Euler(), Z = new T.Matrix4().makeScale(0, 0, 0); let nextFleck = 0;
+  for (let i = 0; i < 160; i++) { bits.setMatrixAt(i, Z); bits.setColorAt(i, new T.Color('#fff')); }
+  function burst(at, tint, n = 18, up = 2.2, size = .07) { if (calm()) return; for (let i = 0; i < n; i++) { const a = Math.random() * 6.3, s = .4 + Math.random() * 1.1, j = nextFleck++ % 160; flecks[j] = { life: 1, size: size * (.5 + Math.random()), p: at.clone(), v: new T.Vector3(Math.cos(a) * s, up * (.5 + Math.random() * .7), Math.sin(a) * s), r: Math.random() * 6 }; bits.setColorAt(j, new T.Color(tint)); } bits.instanceColor.needsUpdate = true; }
+  const loops = new T.Group(); world.add(loops);
+  function wave(at, tint, reach = 1.5, ms = 900) { // a ring spreading out: a splash, or a sound
+    if (calm()) return; const m = new T.Mesh(new T.RingGeometry(.9, 1, 36).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ color: tint, transparent: true, depthWrite: false })); m.position.copy(at); loops.add(m);
+    run(ms, x => { m.scale.setScalar(.1 + out(x) * reach); m.material.opacity = 1 - x; }, () => { loops.remove(m); m.geometry.dispose(); m.material.dispose(); });
+  }
+  let shake = 0;
+  const beasts = { body: listenerModel(), at: null, queue: [], busy: false }; beasts.body.visible = false; world.add(beasts.body);
+  const heightOf = k => rooms.get(k)?.group.position.y ?? 0;
+
+  /** Walks a figure through its queue of stops, one at a time, hurrying if it has fallen behind. */
+  function walk(who, model, ms, hop) {
+    if (who.busy || !who.queue.length) return; who.busy = true;
+    const { k, dx = 0, dz = 0, how } = who.queue.shift(), from = model.position.clone(), to = spot(k).add(new T.Vector3(dx, 0, dz)), far = from.distanceTo(to), done = () => { who.busy = false; who.now?.(); walk(who, model, ms, hop); };
+    const pace = ms / rush / (1 + who.queue.length * .7);
+    if (how === 'dive') return run(500 / rush, x => { model.position.y = heightOf(who.key) - inout(x) * 1.2; }, () => { model.position.set(to.x, -1.2, to.z); who.key = k; run(650 / rush, x => { model.position.y = -1.2 + out(x) * (1.2 + heightOf(k)); }, done); wave(new T.Vector3(to.x, WATER + .03, to.z), '#d8f5f0', 1); });
+    const a0 = model.rotation.y, a1 = far > .05 ? turnTo(a0, Math.atan2(-(to.z - from.z), to.x - from.x)) : a0, leap = how === 'pounce' ? 1.1 : hop;
+    run(far < .05 ? 1 : how === 'pounce' ? 620 / rush : pace * Math.max(.6, Math.min(2.4, far / R3)), x => { const e = how === 'pounce' ? x * x : inout(x), y0 = from.y, y1 = heightOf(k); model.position.set(from.x + (to.x - from.x) * e, y0 + (y1 - y0) * e + Math.sin(Math.PI * x) * leap * Math.min(1, far), from.z + (to.z - from.z) * e); model.rotation.y = a0 + (a1 - a0) * Math.min(1, x * 3); who.stride = x < 1 ? 1 : 0; }, () => { who.key = k; if (how === 'pounce') { shake = 1; burst(to.clone().setY(.3), '#ff7fc4', 26, 2.6, .08); wave(to.clone().setY(.08), '#ff7fc4', 1.4, 700); } done(); });
+  }
+
+  // ---- the camera
+  const eye = { x: 0, z: 0, far: 8, yaw: 0, tilt: .92 }, want = { ...eye }; let following = true, glance = null, glanceEnd = 0, span = 5, W = 1, H = 1, pad = { top: 0, low: 0 };
+  const near = () => H > W ? 9.2 : 7.4;
+  const let_go = () => { if (following) { following = false; onLook?.(false); } };
+  const hold = () => { const lim = span * 1.7; want.x = Math.max(-lim, Math.min(lim, want.x)); want.z = Math.max(-lim, Math.min(lim, want.z)); want.far = Math.max(3.2, Math.min(whole() * 1.15, want.far)); want.tilt = Math.max(.45, Math.min(1.45, want.tilt)); };
+  const whole = () => { const f = Math.tan(cam.fov * Math.PI / 360), wide = (R3 * (span + .6)) / (f * W / H), tall = (1.5 * span + 1.3) / f; return Math.max(wide, tall) * 1.12; };
+  const fingers = new Map(); let pinch = null, dragged = false, down = null;
+  const pan = (dx, dy) => { const u = 2 * want.far * Math.tan(cam.fov * Math.PI / 360) / H, c = Math.cos(want.yaw), s = Math.sin(want.yaw), y = dy / Math.max(.5, Math.sin(want.tilt)); want.x -= (dx * c + y * s) * u; want.z -= (-dx * s + y * c) * u; hold(); };
+  canvas.addEventListener('pointerdown', e => { canvas.setPointerCapture?.(e.pointerId); fingers.set(e.pointerId, { x: e.clientX, y: e.clientY, turn: e.button === 2 || e.button === 1 || e.shiftKey }); if (fingers.size === 1) { dragged = false; down = { x: e.clientX, y: e.clientY }; } else dragged = true; pinch = null; });
+  canvas.addEventListener('pointermove', e => {
+    const f = fingers.get(e.pointerId); if (!f) return; const dx = e.clientX - f.x, dy = e.clientY - f.y;
+    if (!dragged && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 8) return;
+    dragged = true; f.x = e.clientX; f.y = e.clientY; let_go(); glance = null;
+    if (fingers.size === 1) { if (f.turn) { want.yaw -= dx * .006; want.tilt += dy * .005; hold(); } else pan(dx, dy); }
+    else { const [a, b] = [...fingers.values()], now = { d: Math.hypot(a.x - b.x, a.y - b.y), a: Math.atan2(b.y - a.y, b.x - a.x), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; if (pinch) { want.far *= pinch.d / Math.max(20, now.d); want.yaw += Math.atan2(Math.sin(now.a - pinch.a), Math.cos(now.a - pinch.a)); pan(now.x - pinch.x, now.y - pinch.y); } pinch = now; }
+    wake();
+  });
+  const lift = e => { const had = fingers.delete(e.pointerId); pinch = null; if (had && e.type === 'pointerup' && !fingers.size && !dragged) { const k = under(e.clientX, e.clientY); if (k) onTap(k); } wake(); };
+  for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) canvas.addEventListener(t, lift);
+  canvas.addEventListener('contextmenu', e => e.preventDefault());
+  canvas.addEventListener('wheel', e => { e.preventDefault(); let_go(); want.far *= Math.exp(Math.max(-60, Math.min(60, e.deltaY)) * .0032); hold(); wake(); }, { passive: false });
+  canvas.addEventListener('keydown', e => { const m = { ArrowLeft: [60, 0], ArrowRight: [-60, 0], ArrowUp: [0, 60], ArrowDown: [0, -60] }[e.key]; if (m) pan(...m); else if (e.key === '+' || e.key === '=') want.far *= .85; else if (e.key === '-') want.far *= 1.18; else if (e.key === 'q') want.yaw += .3; else if (e.key === 'e') want.yaw -= .3; else return; e.preventDefault(); let_go(); hold(); wake(); });
+  const ray = new T.Raycaster(), floor = new T.Plane(new T.Vector3(0, 1, 0), 0), hit = new T.Vector3();
+  function under(x, y) { const b = canvas.getBoundingClientRect(); ray.setFromCamera(new T.Vector2((x - b.left) / b.width * 2 - 1, 1 - (y - b.top) / b.height * 2), cam); return ray.ray.intersectPlane(floor, hit) ? hexAt(hit.x, hit.z) : null; }
+
+  // ---- being told what is true
+  let last = 0, me = 0, view = null, marks = [];
+  const rings = new T.Group(); world.add(rings);
+  const hexLine = (r, w) => new T.RingGeometry(r - w, r, 6, 1).rotateX(-Math.PI / 2).rotateY(Math.PI / 6);
+  /** v: what this seat may see. moves: [{ to, wall }] it can make. pending: doors to show for a room being turned. big: skip the slow parts. */
+  function draw(v, { moves = [], doors = null, hurry = false, fresh = false } = {}) {
+    if (fresh) reset(); rush = hurry ? 5 : 1; view = v; me = v.me; span = v.size ?? 5; outline(span);
+    const first = !last, news = first ? [] : v.log.filter(e => e.id > last); last = v.log.at(-1)?.id ?? 0;
+    const all = { ...v.rooms }; if (v.pending) all[v.pending.at] = { ...v.pending, doors: doors ?? v.pending.options[0] };
+    for (const [k, r] of Object.entries(all)) {
+      const sig = `${r.kind}|${r.doors}|${r.used ? 1 : 0}`, low = ringOf(k) >= v.water ? SUNK : 0, had = rooms.get(k);
+      if (had?.sig !== sig) {
+        const group = roomModel(r, k), at = spot(k); group.position.set(at.x, had ? had.group.position.y : first ? low : -2.2, at.z);
+        if (had) { free(had.group); had.group = group; } else rooms.set(k, { group });
+        world.add(group); const it = rooms.get(k);
+        if (!had && !first) { wave(at.clone().setY(WATER + .03), '#d8f5f0', 1.7, 1100); burst(at.clone().setY(WATER), '#bfe9e6', 16, 2, .06); run(800 / rush, x => { group.position.y = -2.2 + (low + 2.2) * out(x); }, () => { group.position.y = it.low ?? low; }); }
+        if (had && r.kind === 'chest' && r.used && !had.used) { const lid = group.getObjectByName('lid'); run(500 / rush, x => { lid.rotation.x = -1.9 * out(x); }); burst(at.clone().setY(.3), '#fff4fb', 14, 2.2, .07); }
+        it.sig = sig; it.used = r.used;
+      }
+      const it = rooms.get(k); if (it.low !== undefined && it.low !== low) { const g = it.group, y0 = it.low; wave(spot(k).setY(WATER + .03), '#8fe0e0', 1.1, 1400); run(1500 / rush, x => { (rooms.get(k)?.group ?? g).position.y = y0 + (low - y0) * inout(x); }); } it.low = low;
+      const has = rattles.get(k); if (r.trap === undefined ? has : !has) { if (has) { free(has); rattles.delete(k); } else { const m = rattleModel(COLORS[r.trap]), at = spot(k); m.position.set(at.x + .42, 0, at.z + .3); world.add(m); rattles.set(k, m); if (!first) run(450 / rush, x => { m.position.y = (1 - out(x)) * 1.2; m.rotation.y = x * 6; }); } }
+    }
+    for (const [k, it] of rooms) if (!all[k]) { free(it.group); rooms.delete(k); }
+    for (const [k, r] of Object.entries(v.relics)) { const sig = `${r.value}|${r.under?.length ?? 0}`; let g = gems.get(k); if (g && g.sig !== sig) { free(g.group); gems.delete(k); g = null; }
+      if (!g) { const group = new T.Group(), gem = gemModel(), n = numberSign(r.under?.length ? `${r.value} +${r.under.length}` : r.value), at = spot(k), beam = new T.Mesh(new T.CylinderGeometry(.1, .3, 3.4, 12, 1, true), new T.MeshBasicMaterial({ color: '#ff7fc4', transparent: true, opacity: .13, depthWrite: false, side: T.DoubleSide })); beam.position.y = 1.5; gem.position.y = .62; n.position.y = 1.12; group.add(gem, n, beam); group.position.set(at.x, 0, at.z); world.add(group); gems.set(k, { group, gem, sig, n }); } }
+    for (const [k, g] of gems) if (!v.relics[k]) { gems.delete(k); run(700 / rush, x => { g.group.position.y = out(x) * .9; g.group.scale.setScalar(1 - x * .9); }, () => free(g.group)); burst(spot(k).setY(.6), '#ff9ad0', 20, 2.4); }
+    for (const t of v.players) {
+      let w = thieves.get(t.seat);
+      if (t.status !== 'in') { if (w && !w.gone) { w.gone = true; const m = w.model, up = t.status === 'escaped'; const go = () => { run(1100, x => { m.position.y = (up ? x * .4 : -x * 1.3); m.scale.setScalar(up ? 1 - x : 1); }, () => { free(m); thieves.delete(t.seat); }); burst(m.position.clone().setY(.2), up ? '#ffe9b0' : '#bfe9e6', 24, up ? 3.4 : 1.6); }; w.busy || w.queue.length ? w.now = () => { if (!w.queue.length) { w.now = null; go(); } } : go(); } continue; }
+      if (!w) { const model = thiefModel(COLORS[t.seat]), at = spot(t.at); model.position.set(at.x, 0, at.z); world.add(model); w = { model, queue: [], key: t.at, goal: '' }; thieves.set(t.seat, w); }
+      const mates = v.players.filter(x => x.status === 'in' && x.at === t.at), i = mates.indexOf(t), n = mates.length, a = i / n * 6.28 + .6, dx = n > 1 ? Math.cos(a) * .3 : .02, dz = n > 1 ? Math.sin(a) * .3 : .3, goal = `${t.at}|${n > 1 ? i : ''}|${n}`;
+      if (w.goal !== goal) { const same = w.goal.split('|')[0] === t.at; w.goal = goal; if (first) { const at = spot(t.at); w.model.position.set(at.x + dx, 0, at.z + dz); } else { if (same && w.queue.length) w.queue.pop(); w.queue.push({ k: t.at, dx, dz }); walk(w, w.model, 520, .16); } }
+      if (!!t.relic !== !!w.bag) { if (t.relic) { w.bag = gemModel(); w.bag.scale.setScalar(.7); w.bag.position.set(-.2, .72, 0); w.model.add(w.bag); } else { w.model.remove(w.bag); w.bag = null; } }
+    }
+    // The Listener: it crawls, but a catch is a pounce, after which it slips away under the floor.
+    const bite = news.find(e => e.type === 'hurt' && e.why === 'listener');
+    if (v.listener) {
+      const b = beasts; if (!b.at) { const at = spot(v.listener); b.body.visible = true; b.key = v.listener; b.body.position.set(at.x, first ? 0 : -1.2, at.z); if (!first) { b.busy = true; run(1100, x => { b.body.position.y = -1.2 + out(x) * (1.2 + heightOf(v.listener)); }, () => { b.busy = false; walk(b, b.body, 620, .05); }); wave(at.clone().setY(WATER + .03), '#ff9ad0', 2, 1500); burst(at, '#bfe9e6', 26, 2.6); } }
+      if (bite && b.at) { const prey = v.players[bite.seat]; b.queue.push({ k: prey.at, how: 'pounce' }, { k: v.listener, how: 'dive' }); } else if (b.at && b.at !== v.listener) b.queue.push({ k: v.listener, dz: -.2 });
+      b.at = v.listener; walk(b, b.body, 900, .05);
+    }
+    for (const e of news) {
+      if (e.type === 'cavein') { const at = spot(e.at), a = e.side * Math.PI / 3; at.x += Math.cos(a) * .8; at.z += Math.sin(a) * .8; at.y = .5; shake = 1; burst(at, '#9a8a80', 30, 2.4, .12); burst(at, '#cbbcae', 14, 1.4, .06); }
+      if (e.type === 'sprung') { const at = spot(v.players[e.seat].at).setY(.3); for (const d of [0, 180, 360]) setTimeout(() => wave(at, '#ff7fc4', 2.6, 800), d); }
+      if (e.type === 'chimes' && v.players[e.seat]) for (const d of [0, 200]) setTimeout(() => wave(spot(v.players[e.seat].at).setY(.5), '#ffd98a', 1.7, 700), d);
+      if (e.type === 'pearls') burst(spot(v.players[e.seat].at).setY(.2), '#ffffff', 10, 1.8, .06);
+    }
+    // Following means keeping to your own thief, with a look across at anything big.
+    const big = !hurry && news.findLast(e => ['relic', 'hurt', 'lost', 'escaped', 'cavein', 'wake', 'sprung'].includes(e.type));
+    if (following && big) { const k = big.type === 'wake' ? v.listener : big.type === 'cavein' ? big.at : v.players[big.seat]?.at; if (k) { glance = spot(k); glanceEnd = clock + 2.1; } }
+    if (v.turn === v.me && !news.some(e => e === big)) glance = null;
+    for (const m of [...rings.children]) { rings.remove(m); m.geometry.dispose(); m.material.dispose(); }
+    const mark = (k, tint) => { const m = new T.Mesh(hexLine(.985, .06), new T.MeshBasicMaterial({ color: tint, transparent: true, depthWrite: false })), at = spot(k); m.position.set(at.x, rooms.has(k) ? .09 : WATER + .03, at.z); rings.add(m); };
+    for (const m of moves) mark(m.to, m.wall ? '#ffb199' : '#fff3d6'); if (v.pending) mark(v.pending.at, '#ff7fc4');
+    marks = moves; wake();
+  }
+  function reset() { for (const it of rooms.values()) free(it.group); for (const t of thieves.values()) free(t.model); for (const g of gems.values()) free(g.group); for (const r of rattles.values()) free(r); for (const m of [rooms, thieves, gems, rattles]) m.clear(); acts.clear(); loops.clear(); beasts.at = null; beasts.queue = []; beasts.busy = false; beasts.body.visible = false; last = 0; glance = null; following = true; Object.assign(want, { yaw: 0, tilt: .92, far: near() }); jump = true; }
+
+  // ---- the loop. It rests when hidden, and slows down when nothing is happening.
+  let raf = 0, before = 0, slow = 0, jump = true, after = null, busyUntil = 0, skipped = 0;
+  const wake = () => { busyUntil = performance.now() + 700; if (!raf && !document.hidden) { before = performance.now(); raf = requestAnimationFrame(frame); } };
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && view) wake(); });
+  function resize() { const b = canvas.parentElement.getBoundingClientRect(); if (!b.width || !b.height) return false; if (b.width !== W || b.height !== H) { W = b.width; H = b.height; gl.setPixelRatio(ratio); gl.setSize(W, H, false); cam.aspect = W / H; cam.updateProjectionMatrix(); if (following) want.far = near(); } return true; }
+  function frame(now) {
+    raf = 0; if (!canvas.isConnected || canvas.hidden || !resize()) return; const active = acts.size || now < busyUntil || flecks.some(f => f.life > 0);
+    if (!active && now - before < 40) { raf = requestAnimationFrame(frame); return; } // about 24 pictures a second at rest
+    const gap = now - before, dt = Math.min(.05, gap / 1000); before = now; clock += dt;
+    if (active && gap > 45 && gap < 400) { if (++slow > 40 && ratio > 1) { ratio = Math.max(1, ratio - .5); slow = 0; W = 0; } else if (slow > 90 && gl.shadowMap.enabled) { gl.shadowMap.enabled = false; sun.castShadow = false; solid.needsUpdate = true; } } else slow = Math.max(0, slow - 1);
+    for (const a of [...acts]) { a.t += dt * 1000; const x = Math.min(1, a.t / Math.max(1, a.ms)); a.step(x); if (x >= 1) { acts.delete(a); a.end?.(); } }
+    sea.material.uniforms.t.value = clock;
+    for (const g of gems.values()) { g.gem.rotation.y = clock * 1.2; const s = Math.max(1, eye.far / 11); g.gem.scale.setScalar(s); g.gem.position.y = .5 + s * .14 + Math.sin(clock * 1.8) * .05; g.n.scale.set(.72 * s, .45 * s, 1); g.n.position.y = g.gem.position.y + .5 * s; }
+    for (const [seat, w] of thieves) { const b = w.model.userData.body; b.rotation.z = w.stride ? Math.sin(clock * 22) * .09 : 0; b.position.y = w.stride ? 0 : Math.sin(clock * 2 + seat) * .008; if (!w.busy && !w.gone) w.model.position.y = heightOf(w.key); if (w.bag) w.bag.rotation.y = clock * 2; }
+    for (const [k, m] of rattles) if (!acts.size) m.position.y = heightOf(k);
+    { const b = beasts, l = b.body.userData.legs; l.forEach((x, i) => { x.rotation.y = x.userData.y + (b.stride ? Math.sin(clock * 15 + i * 2.4) * .3 : 0); x.rotation.x = b.stride ? Math.sin(clock * 15 + i * 2.4 + 1.5) * .14 : Math.sin(clock * 1.5 + i) * .03; }); if (!b.busy && b.at) b.body.position.y = heightOf(b.key) + Math.sin(clock * 1.3) * .015; }
+    for (const m of rings.children) m.material.opacity = .55 + Math.sin(clock * 4) * .3;
+    for (let i = 0; i < 160; i++) { const f = flecks[i]; if (f.life <= 0) continue; f.life -= dt * 1.1; f.v.y -= 6.5 * dt; f.p.addScaledVector(f.v, dt); if (f.life <= 0) bits.setMatrixAt(i, Z); else bits.setMatrixAt(i, M.compose(f.p, Q.setFromEuler(E.set(f.r, f.r + clock * 3, 0)), new T.Vector3().setScalar(f.size * Math.min(1, f.life * 2)))); } bits.instanceMatrix.needsUpdate = true;
+    const mine = thieves.get(me)?.model.position;
+    if (glance && clock > glanceEnd) glance = null;
+    if (following) { const to = glance ?? mine ?? [...thieves.values()][0]?.model.position; if (to) { want.x = to.x; want.z = to.z; } }
+    const ease = jump || calm() ? 1 : 1 - Math.exp(-dt * (fingers.size ? 22 : 5)); jump = false; for (const k in eye) eye[k] += (want[k] - eye[k]) * ease;
+    if (mine) lamp.position.set(mine.x + .25, mine.y + 1.15, mine.z + .35); lamp.visible = !!mine;
+    // The signs along the bottom cover some of the picture, so aim a little lower than the middle.
+    const drop = (pad.low - pad.top) / 2 * 2 * eye.far * Math.tan(cam.fov * Math.PI / 360) / H, sx = Math.sin(eye.yaw), cz = Math.cos(eye.yaw), tx = eye.x + sx * drop, tz = eye.z + cz * drop;
+    cam.position.set(tx + sx * Math.cos(eye.tilt) * eye.far, Math.sin(eye.tilt) * eye.far, tz + cz * Math.cos(eye.tilt) * eye.far); cam.lookAt(tx, 0, tz);
+    if (shake > .01) { cam.position.x += (Math.random() - .5) * shake * .16; cam.position.y += (Math.random() - .5) * shake * .16; shake *= Math.exp(-dt * 6); }
+    sun.target.position.set(eye.x, 0, eye.z); sun.position.set(eye.x - 5, 10, eye.z - 4); world.fog.near = eye.far + 5; world.fog.far = eye.far + 26;
+    gl.render(world, cam); after?.();
+    raf = requestAnimationFrame(frame); if (calm() && !active) { cancelAnimationFrame(raf); raf = 0; }
+  }
+  const P = new T.Vector3();
+  return {
+    draw, wake,
+    /** Where a room is on screen, in pixels from the canvas's corner. up: height above the floor. */
+    place(k, up = 0) { const s = spot(k); P.set(s.x, up, s.z).project(cam); return { x: (P.x + 1) / 2 * W, y: (1 - P.y) / 2 * H, behind: P.z > 1 }; },
+    /** How wide a room looks, in pixels. */
+    get roomSize() { return R3 * H / (2 * eye.far * Math.tan(cam.fov * Math.PI / 360)); },
+    /** A point part of the way from one room to another, for signs that should not hide either. */
+    between(a, b, part, up = 0) { const s = spot(a).lerp(spot(b), part); P.set(s.x, up, s.z).project(cam); return { x: (P.x + 1) / 2 * W, y: (1 - P.y) / 2 * H, behind: P.z > 1 }; },
+    onFrame(f) { after = f; }, margins(top, low) { pad = { top, low }; },
+    get following() { return following; }, get size() { return { W, H }; },
+    follow() { following = true; glance = null; Object.assign(want, { far: near(), tilt: .92, yaw: turnTo(want.yaw, 0) }); onLook?.(true); wake(); },
+    overview() { following = false; glance = null; Object.assign(want, { x: 0, z: 0, far: whole(), tilt: 1.2, yaw: turnTo(want.yaw, 0) }); onLook?.(false); wake(); },
+    zoom(by) { let_go(); want.far *= by; hold(); wake(); },
+    get stats() { return { calls: gl.info.render.calls, triangles: gl.info.render.triangles, rooms: rooms.size, ratio }; },
+  };
+}
