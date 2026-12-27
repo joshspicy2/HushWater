@@ -215,12 +215,11 @@ test('noiseOf says exactly what a move will cost in noise', async () => {
     assert.equal(act(s, 0, { type: 'move', dir: 0 }).state.players[0].noise, said, `${kind} ${moved} ${trap}`);
   }
 });
-test('noiseOf counts the chimes a lantern has already shown in an unopened room', async () => {
-  const { noiseOf } = await import('../src/engine.js');
-  const s = two(4), k = step(HOME, 0); s.below[k] = { kind: 'chimes', shape: 0 }; s.players[0].steps = 1;
-  const v = viewFor(s, 0), said = noiseOf(v, v.players[0], passage(v, HOME, 0, 0)); assert.equal(said, 3);
-  let t = ok(s, 0, { type: 'move', dir: 0 }); if (t.pending) t = ok(t, 0, { type: 'turn', option: 0 });
-  assert.equal(t.players[0].noise, said);
+test('unopened chimes stay a surprise: the room looks dark, the preview gives the least noise, and the move makes more', async () => {
+  const { passage, noiseOf } = await import('../src/engine.js');
+  let s = two(4); const k = step(HOME, 0); s.below[k] = { kind: 'chimes', shape: 0 }; delete s.relics[k]; s.players[0].steps = 1; s.players[0].noise = s.players[0].quiet = 0;
+  const v = viewFor(s, 0); assert.equal(v.glimpse[k], 'dark'); assert.equal(noiseOf(v, v.players[0], passage(v, HOME, 0)), 1);
+  s = ok(s, 0, { type: 'move', dir: 0 }); if (s.pending) s = ok(s, 0, { type: 'turn', option: 0 }); assert.equal(s.players[0].noise, 3);
 });
 test('the log says when the water hid the loudest thief', () => {
   let s = two(4); s.water = 2; s.round = 5; inRoom(s, 0, '2,0'); inRoom(s, 1, '-1,0'); s.players[0].noise = 6; s.listener = '1,0'; s.rooms['1,0'] = { doors: [0, 3], kind: 'plain' };
@@ -235,8 +234,12 @@ test('a thief can carry three relics, louder with each, and drops them all', () 
   p().noise = 0; p().quiet = 0; p().steps = 1; s = ok(s, 0, { type: 'move', dir: 3 }); assert.equal(p().noise, 2);
   s.water = 0; p().air = 1; s = ok(s, 0, { type: 'end' }); assert.deepEqual(s.relics[HOME], { value: 13, at: HOME, under: [11, 9] });
 });
-test('lanterns show the kind of nearby rooms, and opening one finds just that', () => {
-  let s = two(8); const v = viewFor(s, 0); assert.equal(Object.keys(v.glimpse).length, 18);
-  assert.ok(Object.values(v.glimpse).every(k => typeof k === 'string'));
-  const k = step(HOME, 0); s.players[0].steps = 2; s = ok(s, 0, { type: 'move', dir: 0 }); assert.equal((s.pending ?? s.rooms[k]).kind, v.glimpse[k]);
+test('unopened rooms are dark, and only shine for a thief who has stood next door', () => {
+  let s = two(8); const v = viewFor(s, 0), near = [0, 1, 2, 3, 4, 5].map(d => step(HOME, d)); assert.equal(Object.keys(v.glimpse).length, 18);
+  for (const k in v.glimpse) assert.equal(v.glimpse[k], s.relics[k] ? 'vault' : near.includes(k) && ['pearls', 'spring'].includes(s.below[k].kind) ? s.below[k].kind : 'dark');
+  // walking on lights up the next rooms for you, not for the others, and nobody learns where the others have been
+  s.rooms['1,0'] = { doors: [0, 1, 2, 3, 4, 5], kind: 'plain' }; delete s.relics['2,0']; s.below['2,0'].kind = 'spring'; s.below['1,1'].kind = 'chimes'; delete s.relics['1,1']; s.players[0].steps = 2;
+  s = ok(s, 0, { type: 'move', dir: 0 }); assert.equal(viewFor(s, 0).glimpse['2,0'], 'spring'); assert.equal(viewFor(s, 0).glimpse['1,1'], 'dark'); assert.equal(viewFor(s, 1).glimpse['2,0'], 'dark');
+  assert.ok(!JSON.stringify(viewFor(s, 1)).includes('"lit"'));
+  s = ok(s, 0, { type: 'move', dir: 3 }); assert.equal(viewFor(s, 0).glimpse['2,0'], 'spring'); // remembered
 });

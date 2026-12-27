@@ -178,7 +178,7 @@ export function insideRoom(r, seed) {
 
 /** A room nobody has opened yet, seen through a doorway: broken pillars in the water, and whatever it holds standing in the middle. */
 export function insideGlimpse(kind, seed) {
-  const some = chance('peek' + seed), base = new T.Color(FLOOR[kind] ?? '#b3a692').multiplyScalar(.5), parts = [[rod(.94, .94, .05, 6), hex(base), 0, -.03, 0]], list = [];
+  const some = chance('peek' + seed), base = new T.Color(FLOOR[kind] ?? '#b3a692').multiplyScalar(kind === 'dark' ? .3 : .5), parts = [[rod(.94, .94, .05, 6), hex(base), 0, -.03, 0]], list = [];
   for (let i = 0; i < 6; i++) { const a = (i + .5) * SIDE, h = .3 + some() * .75; parts.push([rod(.1, .13, h, 7), shade(pick(some, STONE), -.1), Math.cos(a) * .86, h / 2 - .03, Math.sin(a) * .86, some() * 6, 0, (some() - .5) * .16]); }
   if (kind === 'vault') parts.push(...PLINTH); // the relic over it is drawn by ruin3d.js, opened or not
   else if (kind === 'pearls') { for (const [x, z, s] of [[0, 0, 2.2], [.34, .2, 1.4], [-.3, .28, 1.4], [.02, -.4, 1.4]]) { shell(parts, x, 0, z, some() * 6, s); parts.push([ball(.05 * s, 8), '#ffffff', x, .1 * s, z]); } }

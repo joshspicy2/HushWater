@@ -145,8 +145,8 @@ function lookAt(to) {
 function movesFor(p, my) {
   if (!my || v.pending) return [];
   return [0, 1, 2, 3, 4, 5].map(d => ({ d, w: passage(v, p.at, d, p.slip) })).filter(({ w }) => w && w.cost <= p.steps).map(({ d, w }) => {
-    const trap = (v.rooms[w.to]?.trap ?? v.me) !== v.me, lit = v.glimpse?.[w.to], loudness = noiseOf(w.fresh && lit ? { ...v, rooms: { ...v.rooms, [w.to]: { kind: lit } } } : v, p, w); // chimes the lantern shows count too
-    return { ...w, d, trap, loudness, why: `${w.fresh ? `Open ${KIND[v.glimpse?.[w.to]] ?? 'a new room'}` : 'Move'}${w.wall ? ' through the wall' : ''}, ${many(w.cost, 'step')}${loudness ? `, ${loudness} noise` : ''}${trap ? `, sets off ${esc(v.players[v.rooms[w.to].trap].name)}'s rattle` : ''}` };
+    const dark = w.fresh && (v.glimpse?.[w.to] ?? 'dark') === 'dark', trap = (v.rooms[w.to]?.trap ?? v.me) !== v.me, lit = v.glimpse?.[w.to], loudness = noiseOf(w.fresh && lit ? { ...v, rooms: { ...v.rooms, [w.to]: { kind: lit } } } : v, p, w) + (dark ? '+' : ''); // it could hold chimes
+    return { ...w, d, trap, dark, loudness, why: `${w.fresh ? `Open ${KIND[v.glimpse?.[w.to]] ?? 'a new room'}` : 'Move'}${w.wall ? ' through the wall' : ''}, ${many(w.cost, 'step')}${loudness ? `, ${parseInt(loudness)} noise${dark ? ', or more' : ''}` : ''}${trap ? `, sets off ${esc(v.players[v.rooms[w.to].trap].name)}'s rattle` : ''}` };
   });
 }
 
@@ -218,15 +218,15 @@ function drawRuin(p, my) {
   const busy = k => v.players.some(t => t.status === 'in' && t.at === k), wet = k => ring(k) >= v.water;
   for (const [k, r] of Object.entries(v.rooms)) o += `<g transform="${tr(k)}">${room(r, wet(k), busy(k))}</g>`;
   if (v.pending) { const opts = v.pending.options; turned %= opts.length; o += `<g transform="${tr(v.pending.at)}"${my && !tiny ? ' class="can" data-spin' : ''}>${room({ ...v.pending, doors: opts[my ? turned : 0] })}<polygon class="spot" points="${hex(92)}" fill="none" stroke="#ff7fc4" stroke-width="10"/></g>`; }
-  for (const k in v.glimpse) o += `<g transform="${tr(k)}" opacity=".62">${room({ kind: v.glimpse[k], doors: [], n: 2 })}</g>`;
+  for (const k in v.glimpse) if (v.glimpse[k] === 'dark') o += `<polygon transform="${tr(k)}" points="${hex(92)}" fill="#0a2a30" stroke="#22525a" stroke-width="5"/>`; else o += `<g transform="${tr(k)}" opacity=".62">${room({ kind: v.glimpse[k], doors: [], n: 2 })}</g>`;
   for (const r of Object.values(v.relics)) o += `<g transform="${tr(r.at)}">${v.rooms[r.at] ? '' : '<circle r="56" fill="#ff7fc4" opacity=".2"/>'}<g transform="translate(0 ${busy(r.at) ? -30 : v.rooms[r.at]?.trap === undefined ? -8 : -20})${tiny ? ' scale(1.5)' : ''}">${gem(r.value)}${r.under?.length ? `<text x="34" y="-14" font-family="Rakkas,serif" font-size="30" fill="#fff" stroke="#3b0d28" stroke-width="6" paint-order="stroke">+${r.under.length}</text>` : ''}</g></g>`;
   const traps = Object.entries(v.rooms).filter(([, r]) => r.trap !== undefined).map(([k, r]) => `<g transform="${tr(k)}">${rattle(COLORS[r.trap], r.trap === v.me, tiny ? Math.min(2.3, .34 * u) : 1)}</g>`).join('');
   let marks = '', badges = '', reach = 0;
-  for (const { d, trap, loudness, why, ...w } of movesFor(p, my)) {
+  for (const { d, trap, dark, loudness, why, ...w } of movesFor(p, my)) {
     reach++;
     o += `<g class="can"${tiny ? '' : ` data-dir="${d}" role="button" tabindex="0" aria-label="${why}"`} transform="${tr(w.to)}"><title>${why}</title><polygon points="${hex(94)}" fill="#0000"/><polygon class="spot" points="${hex(86)}" fill="none" stroke="${w.wall ? '#ffb199' : '#fff'}" stroke-width="8"${w.wall ? ' stroke-dasharray="18 14"' : ''}/></g>`;
     const ink = trap ? '#3b0d28' : '#ff9ad0'; // a rattle fills the noise half of the badge, so nobody walks into one unwarned
-    if (!tiny) badges += `<g transform="${tr(w.to)} translate(0 -62) scale(${Math.max(1, .42 * u).toFixed(2)})"><rect x="${loudness ? -46 : -23}" y="-21" width="${loudness ? 92 : 46}" height="42" rx="12" fill="#08262c" stroke="#e2d3bd" stroke-width="2"/>${trap ? '<path d="M-6-21H34a12 12 0 0 1 12 12V9a12 12 0 0 1-12 12H-6Z" fill="#ff7fc4"/>' : ''}<text x="${loudness ? -25 : 0}" text-anchor="middle" y="11" font-family="Rakkas,Georgia,serif" font-size="34" fill="#fff">${w.cost}</text>${loudness ? `<g color="${ink}">${sign(trap ? 'rattle' : 'noise', 'x="-6" y="-12" width="24" height="24"')}</g><text x="31" text-anchor="middle" y="11" font-family="Rakkas,Georgia,serif" font-size="34" fill="${ink}">${loudness}</text>` : ''}</g>`;
+    if (!tiny) badges += `<g transform="${tr(w.to)} translate(0 -62) scale(${Math.max(1, .42 * u).toFixed(2)})"><rect x="${loudness ? -46 : -23}" y="-21" width="${loudness ? dark ? 108 : 92 : 46}" height="42" rx="12" fill="#08262c" stroke="#e2d3bd" stroke-width="2"/>${trap ? '<path d="M-6-21H34a12 12 0 0 1 12 12V9a12 12 0 0 1-12 12H-6Z" fill="#ff7fc4"/>' : ''}<text x="${loudness ? -25 : 0}" text-anchor="middle" y="11" font-family="Rakkas,Georgia,serif" font-size="34" fill="#fff">${w.cost}</text>${loudness ? `<g color="${ink}">${sign(trap ? 'rattle' : 'noise', 'x="-6" y="-12" width="24" height="24"')}</g><text x="${dark ? 38 : 31}" text-anchor="middle" y="11" font-family="Rakkas,Georgia,serif" font-size="34" fill="${ink}">${loudness}</text>` : ''}</g>`;
   }
   $('rooms').innerHTML = o;
   // Pawns stay in the page so they glide between rooms.
@@ -260,7 +260,7 @@ function drawRuin(p, my) {
 }
 /** The closest relics still worth a sign at the edge of the picture. */
 const near = p => p.status !== 'in' || carried(p) >= MAX_RELICS ? [] : Object.values(v.relics).sort((a, b) => engine.dist(a.at, p.at) - engine.dist(b.at, p.at)).slice(0, p.relic ? 2 : 4);
-const KIND = { plain: 'an empty room', pearls: 'loose pearls', chest: 'a chest', spring: 'a spring of clean air', chimes: 'a room full of chimes', moss: 'a mossy room', peddler: 'a peddler: cards cost 2 less here', vault: 'a relic vault' };
+const KIND = { dark: 'a dark room', plain: 'an empty room', pearls: 'loose pearls', chest: 'a chest', spring: 'a spring of clean air', chimes: 'a room full of chimes', moss: 'a mossy room', peddler: 'a peddler: cards cost 2 less here', vault: 'a relic vault' };
 function line(e) {
   const you = e.seat === v.me, who = e.seat == null ? '' : you ? 'You' : v.players[e.seat].name;
   switch (e.type) {
