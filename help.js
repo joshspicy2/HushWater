@@ -12,6 +12,7 @@ const START = STARTERS.map(c => `${c.copies} ${c.name}`).join(', '), OUT = E.RAC
 const steps = () => `<p class="lead">You are a thief in a sinking ruin. Find a relic, carry it home, and finish with the most points.</p>` + list('ol', [
   '<b>Play your cards.</b> Tap a card in your hand, or tap Play all. Cards give you steps to move, pearls to spend and hush to stay quiet.',
   '<b>Look around.</b> Faint outlines show what nearby rooms hold. Pink gems at the edge of the picture point to relics. Drag to look, pinch or scroll to zoom, and tap Follow me to come back.',
+  '<b>See it through your thief\'s eyes.</b> Tap First person to stand in the ruin, and From above to come back. Drag or tap the arrows to turn. A number on an arrow counts the ways to go on that side. The small map keeps the way you face at the top.',
   '<b>Tap a glowing room to move.</b> The number is its cost in steps. The pink number is the noise you will make.',
   '<b>Open new rooms.</b> Walk into the dark, tap Turn room until the doorways suit you, then tap Keep it. Whoever opens a room gets first pick of what is inside.',
   '<b>Buy better cards.</b> Tap Market and spend pearls. Most new cards go to your discard pile and turn up in your hand later.',

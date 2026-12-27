@@ -2,6 +2,8 @@
 // Draws only. It is told what is true by draw(), works out what changed, and plays it. The rules are in src/engine.js.
 import * as T from './three-module.js';
 import { COLORS } from './art.js';
+import { chance, box, ball, rod, solid, glow, mesh, FLOOR, slab, props } from './shapes.js';
+import { insideRoom, insideGlimpse, keep } from './inside3d.js';
 
 const R3 = Math.sqrt(3), WATER = -0.17, SUNK = -0.36;
 const parse = k => k.split(',').map(Number);
@@ -11,44 +13,9 @@ const hexAt = (x, z) => { // the room under a point on the floor
   const r = z / 1.5, q = x / R3 - r / 2, s = -q - r; let a = Math.round(q), b = Math.round(r); const c = Math.round(s);
   const da = Math.abs(a - q), db = Math.abs(b - r), dc = Math.abs(c - s); if (da > db && da > dc) a = -b - c; else if (db > dc) b = -a - c; return `${a || 0},${b || 0}`;
 };
-const chance = seed => { let h = 7; for (const c of String(seed)) h = Math.imul(h ^ c.charCodeAt(0), 0x5bd1e995) ^ h >>> 13; return () => { h = Math.imul(h ^ h >>> 15, 0x2c1b3c6d); h ^= h >>> 12; return (h >>> 0) / 4294967296; }; };
 const out = x => 1 - (1 - x) ** 3, inout = x => x < .5 ? 2 * x * x : 1 - (2 - 2 * x) ** 2 / 2;
 const turnTo = (from, to) => from + Math.atan2(Math.sin(to - from), Math.cos(to - from));
 
-// ---- shapes. A model is a list of [geometry, colour, x, y, z, turn y, turn x, turn z] joined into one mesh.
-const box = (w, h, d) => new T.BoxGeometry(w, h, d), ball = (r, n = 8) => new T.SphereGeometry(r, n, Math.max(4, n - 2)), rod = (a, b, h, n = 7) => new T.CylinderGeometry(a, b, h, n);
-function join(parts) {
-  const pos = [], nor = [], col = [], m = new T.Matrix4(), e = new T.Euler(), q = new T.Quaternion(), one = new T.Vector3(1, 1, 1), c = new T.Color();
-  for (const [geo, tint, x = 0, y = 0, z = 0, ry = 0, rx = 0, rz = 0] of parts) {
-    const g = geo.index ? geo.toNonIndexed() : geo; g.applyMatrix4(m.compose(new T.Vector3(x, y, z), q.setFromEuler(e.set(rx, ry, rz, 'YXZ')), one)); g.computeVertexNormals();
-    pos.push(...g.attributes.position.array); nor.push(...g.attributes.normal.array); c.set(tint);
-    for (let i = 0; i < g.attributes.position.count; i++) col.push(c.r, c.g, c.b);
-    g.dispose(); geo.dispose();
-  }
-  const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new T.Float32BufferAttribute(nor, 3)); g.setAttribute('color', new T.Float32BufferAttribute(col, 3)); return g;
-}
-const solid = new T.MeshLambertMaterial({ vertexColors: true }), glow = new T.MeshBasicMaterial({ vertexColors: true });
-function mesh(parts, mat = solid, shadow = true) { const m = new T.Mesh(join(parts), mat); m.castShadow = shadow; m.receiveShadow = shadow; return m; }
-
-const FLOOR = { landing: '#e9d6b4', vault: '#d9a9c4', spring: '#a9cfca', moss: '#a3b07e', chimes: '#d9b878', peddler: '#d8a583' };
-function slab(r0, r1, a0, a1, h) { // one wedge of paving
-  const s = new T.Shape(), p = (r, a) => [r * Math.cos(a), r * Math.sin(a)];
-  s.moveTo(...p(r0, a0)); s.lineTo(...p(r1, a0)); s.lineTo(...p(r1, a1)); s.lineTo(...p(r0, a1)); s.closePath();
-  return new T.ExtrudeGeometry(s, { depth: h, bevelEnabled: false }).rotateX(Math.PI / 2);
-}
-function props(kind, r, some) {
-  const wood = '#8a5434', dark = '#4a2c1a';
-  switch (kind) {
-    case 'pearls': return r.used ? [] : Array.from({ length: (r.n ?? 2) + 1 }, (_, i) => [ball(.075), i % 2 ? '#fff' : '#f1e3f2', Math.cos(i * 2.2) * .24, .07, Math.sin(i * 2.2) * .22]);
-    case 'spring': return [[rod(.3, .34, .16, 12), '#8fa7a5', 0, .08], [rod(.24, .24, .02, 12), '#6fe0e2', 0, .165], [rod(.05, .08, .26, 7), '#b7cac6', 0, .16], [ball(.07), '#d8fffb', 0, .32]];
-    case 'chimes': return [[rod(.03, .04, .62), dark, -.32, .31], [rod(.03, .04, .62), dark, .32, .31], [box(.76, .05, .06), wood, 0, .62], ...[-.21, -.07, .07, .21].map((x, i) => [rod(.028, .028, .22 + (i % 3) * .07), '#f0c04a', x, .47 - (i % 3) * .035])];
-    case 'moss': return Array.from({ length: 9 }, (_, i) => [ball(.07 + some() * .1, 6), ['#6b8f3c', '#7fa548', '#557531'][i % 3], (some() - .5) * .9, .02, (some() - .5) * .9]);
-    case 'peddler': return [...[-.3, .3].flatMap(x => [[rod(.025, .025, .6), dark, x, .3, -.18], [rod(.025, .025, .48), dark, x, .24, .2]]), [box(.66, .06, .22), wood, 0, .26, .16], ...[-2, -1, 0, 1, 2].map(i => [box(.15, .035, .56), i % 2 ? '#fbe6cf' : '#c8452f', i * .15, .56, 0, 0, .25]), [ball(.06), '#6fb7c9', -.15, .34, .16], [box(.1, .1, .1), '#e9c15a', .1, .34, .16, .5]];
-    case 'vault': return [[rod(.3, .36, .1, 6), '#a98a9d', 0, .05], [rod(.2, .24, .2, 6), '#c7a9bb', 0, .2], ...[0, 1, 2].map(i => [rod(.05, .07, .5 - i * .1, 6), '#b89bad', Math.cos(i * 2.1 + .5) * .56, .22, Math.sin(i * 2.1 + .5) * .56])];
-    case 'landing': return [[box(.62, .07, .3), dark, .36, .05, -.3, .5], [box(.6, .14, .05), wood, .43, .13, -.17, .5], [box(.6, .14, .05), wood, .29, .13, -.43, .5], [rod(.02, .025, .8), dark, .36, .45, -.3], [new T.ConeGeometry(.26, .55, 3, 1), '#fff6e6', .36, .55, -.3, .5]];
-    default: return some() < .5 ? [[box(.12, .08, .1), '#a8988a', .3, .04, -.2, some() * 3], [box(.08, .06, .09), '#94867b', .36, .03, -.06, some() * 3]] : [];
-  }
-}
 /** A room: six wedges of floor, a crumbling wall on each side with a gap for each doorway, a torch, and whatever is in it. */
 function roomModel(r, seed) {
   const some = chance(seed), base = new T.Color(FLOOR[r.kind] ?? '#cdbca6'), parts = [], lit = [], tone = d => '#' + base.clone().offsetHSL(0, 0, d).getHexString();
@@ -148,7 +115,7 @@ export function createRuin(canvas, { onTap, onLook, calm = () => false }) {
   let clock = 0, rush = 1;
   const run = (ms, step, end) => { if (calm()) { step(1); end?.(); return; } const a = { t: 0, ms, step, end }; step(0); acts.add(a); return a; };
   const ghosts = new Map(), rooms = new Map(), thieves = new Map(), gems = new Map(), rattles = new Map();
-  const free = o => { world.remove(o); o.traverse(x => { x.geometry?.dispose(); if (x.material && x.material !== solid && x.material !== glow && x.material !== halo && x.material !== murk) { x.material.map?.dispose(); x.material.dispose(); } }); };
+  const free = o => { world.remove(o); o.traverse(x => { x.geometry?.dispose(); if (x.material && x.material !== halo && x.material !== murk && !keep.includes(x.material)) { x.material.map?.dispose(); x.material.dispose(); } }); };
   const bits = new T.InstancedMesh(new T.BoxGeometry(1, 1, 1), new T.MeshLambertMaterial(), 160); bits.frustumCulled = false; world.add(bits);
   const flecks = Array.from({ length: 160 }, () => ({ life: 0 })), M = new T.Matrix4(), Q = new T.Quaternion(), E = new T.Euler(), Z = new T.Matrix4().makeScale(0, 0, 0); let nextFleck = 0;
   for (let i = 0; i < 160; i++) { bits.setMatrixAt(i, Z); bits.setColorAt(i, new T.Color('#fff')); }
@@ -162,14 +129,69 @@ export function createRuin(canvas, { onTap, onLook, calm = () => false }) {
   const beasts = { body: listenerModel(), at: null, queue: [], busy: false }; beasts.body.visible = false; world.add(beasts.body);
   const heightOf = k => rooms.get(k)?.group.position.y ?? 0;
 
+  // ---- first person: the same ruin, seen by your own thief. `inside` is what the player asked for, `on` is whether it can be shown now.
+  // You stand back from the middle of the room and look across it, so whatever is in the middle is in front of you, whichever way you turn.
+  const BACK = .5, EYE = .62, SIDE = Math.PI / 3, LEVEL = -.1;
+  let inside = false, on = false, mix = 0, peek = null, asked = null, bob = 0, stretch = 1; // mix: 0 is the view from above, 1 is through your eyes
+  const look = { a: 0, up: LEVEL }, aim = { a: 0, up: LEVEL }, head = new T.Vector3(), above = new T.PerspectiveCamera();
+  const home = () => thieves.get(me)?.key, wayTo = (a, b) => { const p = spot(a), q = spot(b); return Math.atan2(q.z - p.z, q.x - p.x); };
+  const gaze = (a, up = LEVEL) => { aim.a = turnTo(look.a, a); aim.up = up; };
+  const makeRoom = (r, k) => { const g = (on ? insideRoom : roomModel)(r, k), f = g.userData.flame; if (f) { const h = new T.Sprite(halo); h.position.set(...f); h.scale.setScalar(on ? .42 : .75); g.add(h); } return g; };
+  const makeGlimpse = (kind, k) => { const g = (on ? insideGlimpse : glimpseModel)(kind, k), at = spot(k); g.position.set(at.x, -.1, at.z); return g; };
+  const quieten = g => { g.n.material.depthTest = on; g.beam.material.opacity = on ? .12 : .13; g.beam.material.blending = on ? T.AdditiveBlending : T.NormalBlending; g.beam.scale.set(on ? .3 : 1, 1, on ? .3 : 1); if (!on) { g.group.position.y = 0; g.beam.visible = g.n.visible = true; } };
+  /** Changes between the two views when the player asks, or when your thief comes or goes. */
+  function swap() {
+    const t = view?.players[me], now = inside && t?.status === 'in' && thieves.has(me) && !thieves.get(me).gone; if (now === on) return; on = now; peek = null;
+    for (const [k, it] of rooms) { const g = makeRoom(it.r, k); g.position.copy(it.group.position); free(it.group); it.group = g; world.add(g); }
+    for (const [k, it] of ghosts) { const g = makeGlimpse(it.kind, k); g.position.copy(it.model.position); free(it.model); it.model = g; world.add(g); }
+    for (const g of gems.values()) quieten(g);
+    if (on) { const k = home(), go = view.pending ? wayTo(k, view.pending.at) : marks.length ? wayTo(k, marks[0].to) : (rooms.get(k)?.r.doors[0] ?? 0) * SIDE; look.a = go; gaze(go); look.up = LEVEL; asked = view.pending?.at ?? null; }
+    else { for (const m of [rooms, gems]) for (const it of m.values()) it.group.visible = true; for (const m of [ghosts, thieves]) for (const it of m.values()) it.model.visible = true; settle(); for (const w of thieves.values()) { shove(w.model, w.bag, 0, 0); w.model.userData.body.scale.setScalar(1.3); if (w.rest !== undefined) { w.model.rotation.y = w.rest; w.rest = undefined; } } }
+  }
+  function settle() { const b = beasts, r = b.rest; if (!r) return; b.rest = null; b.body.scale.setScalar(1.12); [b.body.position.x, b.body.position.z, b.body.rotation.y] = r; } // the Listener goes back to where it lay
+  /** Moves a figure's body, not the figure itself, a step out of your face. */
+  function shove(m, bag, x, z) { const c = Math.cos(m.rotation.y), s = Math.sin(m.rotation.y), b = m.userData.body, lx = x * c - z * s, lz = x * s + z * c; b.position.x = lx; b.position.z = lz; bag?.position.set(-.2 + lx, .72, lz); }
+  /** How far back from the middle you stand: less when something tall is against the wall behind you. */
+  function room(k, a) { const f = rooms.get(k)?.group.userData.focus; if (!f || !['chest', 'spring', 'chimes', 'peddler', 'landing'].includes(rooms.get(k).r.kind)) return BACK; const c = -(f[0] * Math.cos(a) + f[2] * Math.sin(a)) / Math.hypot(f[0], f[2]); return BACK - .4 * inout(Math.max(0, Math.min(1, (c - .3) / .45))); }
+  /** Where your eyes are now, and what has to change close to them. */
+  function stand(dt) {
+    const w = thieves.get(me), trip = w.trip, a = look.a, k = w.key, at = spot(k); let y = heightOf(k), back = room(k, a), side = 0, sway = 0;
+    if (trip) {
+      const m = trip.m, to = spot(trip.to), s = m * R3 - back, busy = view.relics[k] || rooms.get(k)?.r.kind === 'vault';
+      at.lerp(to, m); back += (room(trip.to, a) - back) * m; y += (heightOf(trip.to) - y) * inout(Math.min(1, Math.max(0, m * 2 - .5)));
+      if (busy && s < .6) side = Math.sin(m * R3 / (.6 + back) * Math.PI) * .3; // step around what stands in the middle
+      if (!calm() && m > 0 && m < 1) { bob += dt * 10; sway = Math.sin(m * Math.PI); }
+      if (trip.wall && m > .56 && !trip.burst) { trip.burst = true; shake = .5; const p = spot(k).lerp(to, .5).setY(y + .5); burst(p, '#9a8a80', 26, 1.6, .06); burst(p, '#cbbcae', 14, 1, .035); }
+      head.set(at.x - Math.cos(a) * back - Math.sin(trip.a) * side, y + EYE + Math.abs(Math.sin(bob)) * .03 * sway, at.z - Math.sin(a) * back + Math.cos(trip.a) * side);
+    } else head.set(at.x - Math.cos(a) * back, y + EYE, at.z - Math.sin(a) * back);
+    w.model.visible = mix < .4;
+    const seen = o => Math.hypot(o.position.x - head.x, o.position.z - head.z), HIDE = 8.5;
+    for (const it of rooms.values()) it.group.visible = seen(it.group) < HIDE; for (const it of ghosts.values()) it.model.visible = seen(it.model) < HIDE;
+    for (const [seat, o] of thieves) {
+      if (seat === me) continue; const m = o.model, d = seen(m); m.visible = d < HIDE; let sx = 0, sz = 0;
+      if (o.key === k && !trip) { const c = spot(k), x = m.position.x - c.x, z = m.position.z - c.z, far = Math.hypot(x, z) || 1; sx = x / far * Math.max(0, .6 - far); sz = z / far * Math.max(0, .6 - far); } // stand by the wall, not in the middle
+      const x = m.position.x + sx - head.x, z = m.position.z + sz - head.z, by = Math.hypot(x, z); if (by < .2) m.visible = false; else if (by < .9) { sx += x / by * (.9 - by); sz += z / by * (.9 - by); }
+      const u = Math.min(1, dt * 6); o.sx = (o.sx ?? 0) + (sx - (o.sx ?? 0)) * u; o.sz = (o.sz ?? 0) + (sz - (o.sz ?? 0)) * u; shove(m, o.bag, o.sx, o.sz); m.userData.body.scale.setScalar(o.key === k && !trip ? 1.08 : 1.3);
+      if (!o.busy && !o.gone && o.key === k && !trip) o.rest ??= m.rotation.y, m.rotation.y += (turnTo(m.rotation.y, Math.atan2(-(head.z - m.position.z), head.x - m.position.x)) - m.rotation.y) * Math.min(1, dt * 4); // it looks back at you
+    }
+    { const b = beasts; if (!b.busy && b.at) { const p = spot(b.key), near = b.key === k && !trip; if (near) { b.rest ??= [b.body.position.x, b.body.position.z, b.body.rotation.y]; b.body.position.x = p.x + Math.cos(a) * .34; b.body.position.z = p.z + Math.sin(a) * .34; b.body.scale.setScalar(.8); b.body.rotation.y = turnTo(b.body.rotation.y, Math.PI - a); } else settle(); } }
+    for (const [r, g] of gems) { const mine = r === k; g.group.visible = seen(g.group) < 11; g.group.position.y = heightOf(r); g.beam.visible = !mine; g.n.visible = seen(g.group) < 3.2; }
+  }
+
   /** Walks a figure through its queue of stops, one at a time, hurrying if it has fallen behind. */
   function walk(who, model, ms, hop) {
-    if (who.busy || !who.queue.length) return; who.busy = true;
+    if (who.busy || !who.queue.length) return; who.busy = true; who.rest = undefined; if (who === beasts) model.scale.setScalar(1.12);
+    if (on && who.queue[0].how === 'pounce' && thieves.get(me).trip?.to === who.queue[0].k) return run(80, () => { }, () => { who.busy = false; walk(who, model, ms, hop); }); // let you arrive before it strikes
     const { k, dx = 0, dz = 0, how } = who.queue.shift(), from = model.position.clone(), to = spot(k).add(new T.Vector3(dx, 0, dz)), far = from.distanceTo(to), done = () => { who.busy = false; who.now?.(); walk(who, model, ms, hop); };
     const pace = ms / rush / (1 + who.queue.length * .7);
-    if (how === 'dive') return run(500 / rush, x => { model.position.y = heightOf(who.key) - inout(x) * 1.2; }, () => { model.position.set(to.x, -1.2, to.z); who.key = k; run(650 / rush, x => { model.position.y = -1.2 + out(x) * (1.2 + heightOf(k)); }, done); wave(new T.Vector3(to.x, WATER + .03, to.z), '#b9c98a', 1); });
-    const a0 = model.rotation.y, a1 = far > .05 ? turnTo(a0, Math.atan2(-(to.z - from.z), to.x - from.x)) : a0, leap = how === 'pounce' ? 1.1 : hop;
-    run(far < .05 ? 1 : how === 'pounce' ? 620 / rush : pace * Math.max(.6, Math.min(2.4, far / R3)), x => { const e = how === 'pounce' ? x * x : inout(x), y0 = from.y, y1 = heightOf(k); model.position.set(from.x + (to.x - from.x) * e, y0 + (y1 - y0) * e + Math.sin(Math.PI * x) * leap * Math.min(1, far), from.z + (to.z - from.z) * e); model.rotation.y = a0 + (a1 - a0) * Math.min(1, x * 3); who.stride = x < 1 ? 1 : 0; }, () => { who.key = k; if (how === 'pounce') { shake = 1; burst(to.clone().setY(.3), '#ff7fc4', 26, 2.6, .08); wave(to.clone().setY(.08), '#ff7fc4', 1.4, 700); } done(); });
+    if (how === 'dive') return run(500 / rush, x => { model.position.y = (on ? from.y : heightOf(who.key)) - inout(x) * 1.2; }, () => { model.position.set(to.x, -1.2, to.z); who.key = k; run(650 / rush, x => { model.position.y = -1.2 + out(x) * (1.2 + heightOf(k)); }, done); wave(new T.Vector3(to.x, WATER + .03, to.z), '#b9c98a', 1); });
+    const face = on && how === 'pounce' && k === home();
+    if (face) { // it springs at you through the doorway nearest to where it was
+      const c = spot(k), a = Math.atan2(from.z - c.z, from.x - c.x), off = d => Math.abs(turnTo(0, d * SIDE - a)), d = [...rooms.get(k).r.doors].sort((m, n) => off(m) - off(n))[0] ?? 0;
+      peek = null; gaze(d * SIDE); from.set(c.x + Math.cos(d * SIDE) * 1.45, heightOf(k), c.z + Math.sin(d * SIDE) * 1.45); model.position.copy(from); }
+    const a0 = model.rotation.y, a1 = face || far > .05 ? turnTo(a0, Math.atan2(-(to.z - from.z), to.x - from.x)) : a0, leap = how === 'pounce' ? 1.1 : hop;
+    if (on && who === thieves.get(me) && k !== who.key) { peek = null; const a = wayTo(who.key, k), d = (Math.round(a / SIDE) + 6) % 6; gaze(a); who.trip = { to: k, a, m: 0, lag: Math.min(.3, Math.abs(aim.a - look.a) / Math.PI * .32), wall: far < R3 * 1.6 && !(rooms.get(who.key)?.r.doors.includes(d) && rooms.get(k)?.r.doors.includes((d + 3) % 6)) }; }
+    run(far < .05 && !face ? 1 : how === 'pounce' ? (face ? 1100 : 620) / rush : pace * Math.max(.6, Math.min(2.4, far / R3)), x => { const e = how === 'pounce' ? face ? Math.max(0, x - .35) ** 2 / .42 : x * x : inout(x), y0 = from.y, y1 = face ? head.y - .42 : heightOf(k); if (face) { to.x = head.x + Math.cos(look.a) * .72; to.z = head.z + Math.sin(look.a) * .72; } if (who.trip) who.trip.m = inout(Math.max(0, x - who.trip.lag) / (1 - who.trip.lag)); model.position.set(from.x + (to.x - from.x) * e, y0 + (y1 - y0) * e + Math.sin(Math.PI * (face ? e : x)) * leap * Math.min(face ? .35 : 1, far), from.z + (to.z - from.z) * e); model.rotation.y = a0 + (a1 - a0) * Math.min(1, x * 3); who.stride = x < 1 ? 1 : 0; }, () => { who.key = k; who.trip = null; if (how === 'pounce') { shake = 1; burst(to.clone().setY(.3), '#ff7fc4', 26, 2.6, face ? .025 : .08); wave(to.clone().setY(.08), '#ff7fc4', 1.4, 700); } if (face) run(350 / rush, () => { }, done); else done(); });
   }
 
   // ---- the camera
@@ -177,14 +199,18 @@ export function createRuin(canvas, { onTap, onLook, calm = () => false }) {
   const near = () => H > W ? 9.2 : 7.4;
   const let_go = () => { if (following) { following = false; onLook?.(false); } };
   const hold = () => { const lim = span * 1.7; want.x = Math.max(-lim, Math.min(lim, want.x)); want.z = Math.max(-lim, Math.min(lim, want.z)); want.far = Math.max(3.2, Math.min(whole() * 1.15, want.far)); want.tilt = Math.max(.45, Math.min(1.45, want.tilt)); };
-  const whole = () => { const f = Math.tan(cam.fov * Math.PI / 360), wide = (R3 * (span + .6)) / (f * W / H), tall = (1.5 * span + 1.3) / f; return Math.max(wide, tall) * 1.12; };
+  const whole = () => { const f = Math.tan(38 * Math.PI / 360), wide = (R3 * (span + .6)) / (f * W / H), tall = (1.5 * span + 1.3) / f; return Math.max(wide, tall) * 1.12; };
   const fingers = new Map(); let pinch = null, dragged = false, down = null;
-  const pan = (dx, dy) => { const u = 2 * want.far * Math.tan(cam.fov * Math.PI / 360) / H, c = Math.cos(want.yaw), s = Math.sin(want.yaw), y = dy / Math.max(.5, Math.sin(want.tilt)); want.x -= (dx * c + y * s) * u; want.z -= (-dx * s + y * c) * u; hold(); };
+  const pan = (dx, dy) => { const u = 2 * want.far * Math.tan(38 * Math.PI / 360) / H, c = Math.cos(want.yaw), s = Math.sin(want.yaw), y = dy / Math.max(.5, Math.sin(want.tilt)); want.x -= (dx * c + y * s) * u; want.z -= (-dx * s + y * c) * u; hold(); };
+  const swing = (dx, dy) => { const k = 2 * Math.tan(cam.fov * Math.PI / 360) / H; aim.a -= dx * k; aim.up = Math.max(-.7, Math.min(.5, aim.up + dy * k)); };
+  const widen = by => { stretch = Math.max(.75, Math.min(1.12, stretch * by)); }, lens = () => Math.min(92, Math.max(72, Math.atan(Math.tan(.55) * H / W) * 360 / Math.PI)) * stretch; // tall phones get a wider view
+  const turn = steps => { peek = null; aim.a = (Math.round(aim.a / SIDE) + steps) * SIDE; aim.up = LEVEL; wake(); };
   canvas.addEventListener('pointerdown', e => { canvas.setPointerCapture?.(e.pointerId); fingers.set(e.pointerId, { x: e.clientX, y: e.clientY, turn: e.button === 2 || e.button === 1 || e.shiftKey }); if (fingers.size === 1) { dragged = false; down = { x: e.clientX, y: e.clientY }; } else dragged = true; pinch = null; });
   canvas.addEventListener('pointermove', e => {
     const f = fingers.get(e.pointerId); if (!f) return; const dx = e.clientX - f.x, dy = e.clientY - f.y;
     if (!dragged && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 8) return;
-    dragged = true; f.x = e.clientX; f.y = e.clientY; let_go(); glance = null;
+    dragged = true; f.x = e.clientX; f.y = e.clientY; if (on) { peek = null; if (fingers.size === 1) swing(dx, dy); else { const [a, b] = [...fingers.values()], d = Math.hypot(a.x - b.x, a.y - b.y); if (pinch) widen(pinch.d / Math.max(20, d)); pinch = { d }; } return wake(); }
+    let_go(); glance = null;
     if (fingers.size === 1) { if (f.turn) { want.yaw -= dx * .006; want.tilt += dy * .005; hold(); } else pan(dx, dy); }
     else { const [a, b] = [...fingers.values()], now = { d: Math.hypot(a.x - b.x, a.y - b.y), a: Math.atan2(b.y - a.y, b.x - a.x), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; if (pinch) { want.far *= pinch.d / Math.max(20, now.d); want.yaw += Math.atan2(Math.sin(now.a - pinch.a), Math.cos(now.a - pinch.a)); pan(now.x - pinch.x, now.y - pinch.y); } pinch = now; }
     wake();
@@ -192,10 +218,20 @@ export function createRuin(canvas, { onTap, onLook, calm = () => false }) {
   const lift = e => { const had = fingers.delete(e.pointerId); pinch = null; if (had && e.type === 'pointerup' && !fingers.size && !dragged) { const k = under(e.clientX, e.clientY); if (k) onTap(k); } wake(); };
   for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) canvas.addEventListener(t, lift);
   canvas.addEventListener('contextmenu', e => e.preventDefault());
-  canvas.addEventListener('wheel', e => { e.preventDefault(); let_go(); want.far *= Math.exp(Math.max(-60, Math.min(60, e.deltaY)) * .0032); hold(); wake(); }, { passive: false });
-  canvas.addEventListener('keydown', e => { const m = { ArrowLeft: [60, 0], ArrowRight: [-60, 0], ArrowUp: [0, 60], ArrowDown: [0, -60] }[e.key]; if (m) pan(...m); else if (e.key === '+' || e.key === '=') want.far *= .85; else if (e.key === '-') want.far *= 1.18; else if (e.key === 'q') want.yaw += .3; else if (e.key === 'e') want.yaw -= .3; else return; e.preventDefault(); let_go(); hold(); wake(); });
+  canvas.addEventListener('wheel', e => { e.preventDefault(); if (on) { widen(Math.exp(Math.max(-60, Math.min(60, e.deltaY)) * .001)); return wake(); } let_go(); want.far *= Math.exp(Math.max(-60, Math.min(60, e.deltaY)) * .0032); hold(); wake(); }, { passive: false });
+  canvas.addEventListener('keydown', e => {
+    if (on) { if (e.key === 'ArrowLeft' || e.key === 'q') turn(-1); else if (e.key === 'ArrowRight' || e.key === 'e') turn(1); else if (e.key === 'ArrowUp') swing(0, 60); else if (e.key === 'ArrowDown') swing(0, -60); else if (e.key === '+' || e.key === '=') widen(.92); else if (e.key === '-') widen(1.08); else return; e.preventDefault(); return wake(); }
+    const m = { ArrowLeft: [60, 0], ArrowRight: [-60, 0], ArrowUp: [0, 60], ArrowDown: [0, -60] }[e.key]; if (m) pan(...m); else if (e.key === '+' || e.key === '=') want.far *= .85; else if (e.key === '-') want.far *= 1.18; else if (e.key === 'q') want.yaw += .3; else if (e.key === 'e') want.yaw -= .3; else return; e.preventDefault(); let_go(); hold(); wake();
+  });
   const ray = new T.Raycaster(), floor = new T.Plane(new T.Vector3(0, 1, 0), 0), hit = new T.Vector3();
-  function under(x, y) { const b = canvas.getBoundingClientRect(); ray.setFromCamera(new T.Vector2((x - b.left) / b.width * 2 - 1, 1 - (y - b.top) / b.height * 2), cam); return ray.ray.intersectPlane(floor, hit) ? hexAt(hit.x, hit.z) : null; }
+  function under(x, y) { const b = canvas.getBoundingClientRect(); ray.setFromCamera(new T.Vector2((x - b.left) / b.width * 2 - 1, 1 - (y - b.top) / b.height * 2), cam); if (on) return ahead(ray.ray); return ray.ray.intersectPlane(floor, hit) ? hexAt(hit.x, hit.z) : null; }
+
+  /** Inside, a tap on your own floor means your room, and a tap on a wall or through a doorway means the room on that side. */
+  function ahead({ origin: o, direction: v }) {
+    const k = home(), c = spot(k), x = o.x - c.x, z = o.z - c.z; let best = 99, side = 0; const [q, r] = parse(k);
+    for (let d = 0; d < 6; d++) { const nx = Math.cos(d * SIDE), nz = Math.sin(d * SIDE), to = v.x * nx + v.z * nz, t = (.74 - x * nx - z * nz) / to; if (to > 1e-4 && t < best) { best = t; side = d; } }
+    if (v.y < 0 && (heightOf(k) - o.y) / v.y < best) return k; const n = [[1, 0], [0, 1], [-1, 1], [-1, 0], [0, -1], [1, -1]][side]; return `${q + n[0]},${r + n[1]}`;
+  }
 
   // ---- being told what is true
   let last = 0, me = 0, view = null, marks = [];
@@ -209,12 +245,12 @@ export function createRuin(canvas, { onTap, onLook, calm = () => false }) {
     for (const [k, r] of Object.entries(all)) {
       const sig = `${r.kind}|${r.doors}|${r.used ? 1 : 0}`, low = ringOf(k) >= v.water ? SUNK : 0, had = rooms.get(k);
       if (had?.sig !== sig) {
-        const group = roomModel(r, k), at = spot(k); group.position.set(at.x, had ? had.group.position.y : first ? low : -.7, at.z);
+        const group = makeRoom(r, k), at = spot(k), was = had?.r; group.position.set(at.x, had ? had.group.position.y : first ? low : -.7, at.z);
         if (had) { free(had.group); had.group = group; } else rooms.set(k, { group });
-        if (group.userData.flame) { const h = new T.Sprite(halo); h.position.set(...group.userData.flame); h.scale.setScalar(.75); group.add(h); }
-        world.add(group); const it = rooms.get(k);
-        if (!had && !first) { wave(at.clone().setY(WATER + .03), '#b9c98a', 1.7, 1100); burst(at.clone().setY(WATER), '#7f9150', 16, 2, .06); run(800 / rush, x => { group.position.y = -.7 + (low + .7) * out(x); }, () => { group.position.y = it.low ?? low; }); }
-        if (had && r.kind === 'chest' && r.used && !had.used) { const lid = group.getObjectByName('lid'); run(500 / rush, x => { lid.rotation.x = -1.9 * out(x); }); burst(at.clone().setY(.3), '#fff4fb', 14, 2.2, .07); }
+        world.add(group); const it = rooms.get(k); it.r = r;
+        if (on && was && v.pending?.at === k) { const n = [1, 5, 2, 4, 3].find(n => was.doors.length === r.doors.length && was.doors.every(d => r.doors.includes((d + n) % 6))); if (n) run(420 / rush, x => { it.group.rotation.y = (n > 3 ? n - 6 : n) * SIDE * (1 - out(x)); }); } // you see it turn
+        if (!had && !first) { wave(at.clone().setY(WATER + .03), '#b9c98a', 1.7, 1100); burst(at.clone().setY(WATER), '#7f9150', 16, 2, .06); run(800 / rush, x => { it.group.position.y = -.7 + (low + .7) * out(x); }, () => { it.group.position.y = it.low ?? low; }); }
+        if (had && r.kind === 'chest' && r.used && !had.used) { run(500 / rush, x => { const lid = it.group.getObjectByName('lid'); if (lid) lid.rotation.x = -1.9 * out(x); }); burst(at.clone().setY(.3), '#fff4fb', 14, 2.2, .07); }
         it.sig = sig; it.used = r.used;
       }
       const it = rooms.get(k); if (it.low !== undefined && it.low !== low) { const g = it.group, y0 = it.low; wave(spot(k).setY(WATER + .03), '#94a860', 1.1, 1400); run(1500 / rush, x => { (rooms.get(k)?.group ?? g).position.y = y0 + (low - y0) * inout(x); }); } it.low = low;
@@ -222,17 +258,17 @@ export function createRuin(canvas, { onTap, onLook, calm = () => false }) {
     }
     const dim = v.glimpse ?? {};
     for (const [k, g] of ghosts) if (all[k] || dim[k] !== g.kind) { free(g.model); ghosts.delete(k); }
-    for (const k in dim) if (!ghosts.has(k) && !all[k]) { const model = glimpseModel(dim[k], k), at = spot(k); model.position.set(at.x, -.1, at.z); model.rotation.y = 0; world.add(model); ghosts.set(k, { model, kind: dim[k] }); if (!first) run(900 / rush, x => { model.position.y = -.9 + .8 * out(x); }); }
+    for (const k in dim) if (!ghosts.has(k) && !all[k]) { const it = { model: makeGlimpse(dim[k], k), kind: dim[k] }; world.add(it.model); ghosts.set(k, it); if (!first) run(900 / rush, x => { it.model.position.y = -.9 + .8 * out(x); }); }
     for (const [k, it] of rooms) if (!all[k]) { free(it.group); rooms.delete(k); }
     for (const [k, r] of Object.entries(v.relics)) { const sig = `${r.value}|${r.under?.length ?? 0}`; let g = gems.get(k); if (g && g.sig !== sig) { free(g.group); gems.delete(k); g = null; }
-      if (!g) { const group = new T.Group(), gem = gemModel(), n = numberSign(r.under?.length ? `${r.value} +${r.under.length}` : r.value), at = spot(k), beam = new T.Mesh(new T.CylinderGeometry(.1, .3, 3.4, 12, 1, true), new T.MeshBasicMaterial({ color: '#ff7fc4', transparent: true, opacity: .13, depthWrite: false, side: T.DoubleSide })); beam.position.y = 1.5; gem.position.y = .62; n.position.y = 1.12; group.add(gem, n, beam); group.position.set(at.x, 0, at.z); world.add(group); gems.set(k, { group, gem, sig, n }); } }
+      if (!g) { const group = new T.Group(), gem = gemModel(), n = numberSign(r.under?.length ? `${r.value} +${r.under.length}` : r.value), at = spot(k), beam = new T.Mesh(new T.CylinderGeometry(.1, .3, 3.4, 12, 1, true), new T.MeshBasicMaterial({ color: '#ff7fc4', transparent: true, opacity: .13, depthWrite: false, side: T.DoubleSide })); beam.position.y = 1.5; gem.position.y = .62; n.position.y = 1.12; group.add(gem, n, beam); group.position.set(at.x, 0, at.z); world.add(group); g = { group, gem, sig, n, beam }; gems.set(k, g); quieten(g); } }
     for (const [k, g] of gems) if (!v.relics[k]) { gems.delete(k); run(700 / rush, x => { g.group.position.y = out(x) * .9; g.group.scale.setScalar(1 - x * .9); }, () => free(g.group)); burst(spot(k).setY(.6), '#ff9ad0', 20, 2.4); }
     for (const t of v.players) {
       let w = thieves.get(t.seat);
       if (t.status !== 'in') { if (w && !w.gone) { w.gone = true; const m = w.model, up = t.status === 'escaped'; const go = () => { run(1100, x => { m.position.y = (up ? x * .4 : -x * 1.3); m.scale.setScalar(up ? 1 - x : 1); }, () => { free(m); thieves.delete(t.seat); }); burst(m.position.clone().setY(.2), up ? '#ffe9b0' : '#7f9150', 24, up ? 3.4 : 1.6); }; w.busy || w.queue.length ? w.now = () => { if (!w.queue.length) { w.now = null; go(); } } : go(); } continue; }
       if (!w) { const model = thiefModel(COLORS[t.seat]), at = spot(t.at); model.position.set(at.x, 0, at.z); world.add(model); w = { model, queue: [], key: t.at, goal: '' }; thieves.set(t.seat, w); }
       const mates = v.players.filter(x => x.status === 'in' && x.at === t.at), i = mates.indexOf(t), n = mates.length, a = i / n * 6.28 + .6, dx = n > 1 ? Math.cos(a) * .3 : .02, dz = n > 1 ? Math.sin(a) * .3 : .3, goal = `${t.at}|${n > 1 ? i : ''}|${n}`;
-      if (w.goal !== goal) { const same = w.goal.split('|')[0] === t.at; w.goal = goal; if (first) { const at = spot(t.at); w.model.position.set(at.x + dx, 0, at.z + dz); } else { if (same && w.queue.length) w.queue.pop(); w.queue.push({ k: t.at, dx, dz }); walk(w, w.model, 520, .16); } }
+      if (w.goal !== goal) { const same = w.goal.split('|')[0] === t.at; w.goal = goal; if (first) { const at = spot(t.at); w.model.position.set(at.x + dx, 0, at.z + dz); } else { if (same && w.queue.length) w.queue.pop(); w.queue.push({ k: t.at, dx, dz }); walk(w, w.model, on && t.seat === me ? 1000 : 520, .16); } }
       const load = t.relic ? t.relic.all?.length ?? 1 : 0;
       if (load !== (w.load ?? 0)) { w.load = load; if (w.bag) { w.model.remove(w.bag); w.bag = null; } if (load) { w.bag = new T.Group(); for (let i = 0; i < load; i++) { const g = gemModel(); g.scale.setScalar(.62); g.position.set(0, i * .34, 0); w.bag.add(g); } w.bag.position.set(-.2, .72, 0); w.model.add(w.bag); } }
     }
@@ -249,16 +285,22 @@ export function createRuin(canvas, { onTap, onLook, calm = () => false }) {
       if (e.type === 'chimes' && v.players[e.seat]) for (const d of [0, 200]) setTimeout(() => wave(spot(v.players[e.seat].at).setY(.5), '#ffd98a', 1.7, 700), d);
       if (e.type === 'pearls') burst(spot(v.players[e.seat].at).setY(.2), '#ffffff', 10, 1.8, .06);
     }
+    marks = moves;
     // Following means keeping to your own thief, with a look across at anything big.
     const big = !hurry && news.findLast(e => ['relic', 'hurt', 'lost', 'escaped', 'cavein', 'wake', 'sprung'].includes(e.type));
     if (following && big) { const k = big.type === 'wake' ? v.listener : big.type === 'cavein' ? big.at : v.players[big.seat]?.at; if (k) { glance = spot(k); glanceEnd = clock + 2.1; } }
     if (v.turn === v.me && !news.some(e => e === big)) glance = null;
+    swap(); if (on) { // inside, a look across is only a turn of the head, and only for things close by
+      const k = home(), p = k && big && k !== big.at && big.seat !== me ? big.type === 'wake' ? v.listener : big.type === 'cavein' ? big.at : v.players[big.seat]?.at : null;
+      if (p && p !== k && !thieves.get(me).trip && spot(p).distanceTo(spot(k)) < R3 * 2.3) { peek = { back: peek?.back ?? aim.a, end: clock + 1.7 }; gaze(wayTo(k, p)); }
+      const turning = v.turn === me ? v.pending?.at ?? null : null; if (turning && turning !== asked) { peek = null; gaze(wayTo(k, turning), -.16); } asked = turning;
+    }
     for (const m of [...rings.children]) { rings.remove(m); m.geometry.dispose(); m.material.dispose(); }
     const mark = (k, tint) => { const m = new T.Mesh(hexLine(.985, .06), new T.MeshBasicMaterial({ color: tint, transparent: true, depthWrite: false })), at = spot(k); m.position.set(at.x, rooms.has(k) ? .09 : WATER + .03, at.z); rings.add(m); };
     for (const m of moves) mark(m.to, m.wall ? '#ffb199' : '#fff3d6'); if (v.pending) mark(v.pending.at, '#ff7fc4');
-    marks = moves; wake();
+    wake();
   }
-  function reset() { for (const g of ghosts.values()) free(g.model); ghosts.clear(); for (const it of rooms.values()) free(it.group); for (const t of thieves.values()) free(t.model); for (const g of gems.values()) free(g.group); for (const r of rattles.values()) free(r); for (const m of [rooms, thieves, gems, rattles]) m.clear(); acts.clear(); loops.clear(); beasts.at = null; beasts.queue = []; beasts.busy = false; beasts.body.visible = false; last = 0; glance = null; following = true; Object.assign(want, { yaw: 0, tilt: .92, far: near() }); jump = true; }
+  function reset() { for (const g of ghosts.values()) free(g.model); ghosts.clear(); for (const it of rooms.values()) free(it.group); for (const t of thieves.values()) free(t.model); for (const g of gems.values()) free(g.group); for (const r of rattles.values()) free(r); for (const m of [rooms, thieves, gems, rattles]) m.clear(); acts.clear(); loops.clear(); beasts.at = null; beasts.queue = []; beasts.busy = false; beasts.body.visible = false; last = 0; glance = peek = asked = null; on = false; mix = 0; following = true; Object.assign(want, { yaw: 0, tilt: .92, far: near() }); jump = true; }
 
   // ---- the loop. It rests when hidden, and slows down when nothing is happening.
   let bubble = 0, ticks = 0, lit = [], raf = 0, before = 0, slow = 0, jump = true, after = null, busyUntil = 0, skipped = 0;
@@ -266,13 +308,13 @@ export function createRuin(canvas, { onTap, onLook, calm = () => false }) {
   document.addEventListener('visibilitychange', () => { if (!document.hidden && view) wake(); });
   function resize() { const b = canvas.parentElement.getBoundingClientRect(); if (!b.width || !b.height) return false; if (b.width !== W || b.height !== H) { W = b.width; H = b.height; gl.setPixelRatio(ratio); gl.setSize(W, H, false); cam.aspect = W / H; cam.updateProjectionMatrix(); if (following) want.far = near(); } return true; }
   function frame(now) {
-    raf = 0; if (!canvas.isConnected || canvas.hidden || !resize()) return; const active = [...acts].some(a => !a.idle) || now < busyUntil || flecks.some(f => f.life > 0);
+    raf = 0; if (!canvas.isConnected || canvas.hidden || !resize()) return; const active = [...acts].some(a => !a.idle) || now < busyUntil || mix !== (on ? 1 : 0) || (on && Math.abs(aim.a - look.a) + Math.abs(aim.up - look.up) > .004) || flecks.some(f => f.life > 0);
     if (!active && now - before < 40) { raf = requestAnimationFrame(frame); return; } // about 24 pictures a second at rest
     const gap = now - before, dt = Math.min(.05, gap / 1000); before = now; clock += dt;
     if (active && gap > 45 && gap < 400) { if (++slow > 40 && ratio > 1) { ratio = Math.max(1, ratio - .5); slow = 0; W = 0; } else if (slow > 90 && gl.shadowMap.enabled) { gl.shadowMap.enabled = false; sun.castShadow = false; solid.needsUpdate = true; } } else slow = Math.max(0, slow - 1);
     for (const a of [...acts]) { a.t += dt * 1000; const x = Math.min(1, a.t / Math.max(1, a.ms)); a.step(x); if (x >= 1) { acts.delete(a); a.end?.(); } }
-    sea.material.uniforms.t.value = clock;
-    for (const g of gems.values()) { g.gem.rotation.y = clock * 1.2; const s = Math.max(1, eye.far / 11); g.gem.scale.setScalar(s); g.gem.position.y = .5 + s * .14 + Math.sin(clock * 1.8) * .05; g.n.scale.set(.72 * s, .45 * s, 1); g.n.position.y = g.gem.position.y + .5 * s; }
+    sea.material.uniforms.t.value = clock; grid.visible = !on; for (const m of mist) m.visible = !on;
+    for (const g of gems.values()) { g.gem.rotation.y = clock * 1.2; const s = on ? .6 : Math.max(1, eye.far / 11); g.gem.scale.setScalar(s); g.gem.position.y = .5 + s * .14 + Math.sin(clock * 1.8) * .05; g.n.scale.set(.72 * s, .45 * s, 1); g.n.position.y = g.gem.position.y + .5 * s; if (on) { g.gem.position.y -= .16; g.n.position.y = g.gem.position.y + .27; g.n.scale.set(.36, .225, 1); } }
     for (const [seat, w] of thieves) { const b = w.model.userData.body; b.rotation.z = w.stride ? Math.sin(clock * 22) * .09 : 0; b.position.y = w.stride ? 0 : Math.sin(clock * 2 + seat) * .008; if (!w.busy && !w.gone) w.model.position.y = heightOf(w.key); if (w.bag) w.bag.rotation.y = clock * 2; }
     for (const [k, m] of rattles) if (!active) m.position.y = heightOf(k);
     { const b = beasts, l = b.body.userData.legs; l.forEach((x, i) => { x.rotation.y = x.userData.y + (b.stride ? Math.sin(clock * 15 + i * 2.4) * .3 : 0); x.rotation.x = b.stride ? Math.sin(clock * 15 + i * 2.4 + 1.5) * .14 : Math.sin(clock * 1.5 + i) * .03; }); if (!b.busy && b.at) b.body.position.y = heightOf(b.key) + Math.sin(clock * 1.3) * .015; }
@@ -281,46 +323,66 @@ export function createRuin(canvas, { onTap, onLook, calm = () => false }) {
     const mine = thieves.get(me)?.model.position;
     if (glance && clock > glanceEnd) glance = null;
     if (following) { const to = glance ?? mine ?? [...thieves.values()][0]?.model.position; if (to) { want.x = to.x; want.z = to.z; } }
-    const ease = jump || calm() ? 1 : 1 - Math.exp(-dt * (fingers.size ? 22 : 5)); const jumped = jump; jump = false; for (const k in eye) eye[k] += (want[k] - eye[k]) * ease;
+    const ease = jump || calm() ? 1 : 1 - Math.exp(-dt * (fingers.size ? 22 : 5)); const jumped = jump; jump = false; if (peek && clock > peek.end) { aim.a = turnTo(look.a, peek.back); peek = null; }
+    for (const k in look) look[k] += (aim[k] - look[k]) * (jumped || calm() ? 1 : 1 - Math.exp(-dt * (fingers.size ? 24 : 6.5))); mix = jumped || calm() ? +on : Math.max(0, Math.min(1, mix + (on ? dt : -dt) / .9)); if (on) stand(dt);
+    const spotX = on ? head.x : eye.x, spotZ = on ? head.z : eye.z; for (const k in eye) eye[k] += (want[k] - eye[k]) * ease;
     const flick = (i, much) => 1 + (Math.sin(clock * 11 + i * 5) + Math.sin(clock * 17.3 + i * 9) * .6) * much * (calm() ? 0 : 1);
-    if (mine) lamp.position.set(mine.x + .25, mine.y + 1.2, mine.z + .35); lamp.intensity = mine ? 4.4 * flick(1, .035) : 0;
+    if (mine) lamp.position.set(mine.x + .25, mine.y + 1.2, mine.z + .35); if (on && mine) lamp.position.set(head.x + Math.cos(look.a) * .12 - Math.sin(look.a) * .16, head.y + .3, head.z + Math.sin(look.a) * .12 + Math.cos(look.a) * .16); lamp.color.set(on ? '#ffd2a0' : '#ffb45e'); lamp.intensity = mine ? (on ? 3.7 : 4.4) * flick(1, .035) : 0;
     { let i = 0; for (const [seat, w] of thieves) if (seat !== me && i < 3) { const l = others[i++], p = w.model.position; l.position.set(p.x + .2, p.y + .9, p.z + .2); l.intensity = 1.9 * flick(i, .05); } while (i < 3) others[i++].intensity = 0; }
     if (!(++ticks % 12) || jumped) { // which torches are close enough to matter
-      lit = []; for (const it of rooms.values()) { const f = it.group.userData.flame; if (f) { const g = it.group.position, x = g.x + f[0], z = g.z + f[2]; lit.push([Math.hypot(x - eye.x, z - eye.z), x, it, z]); } } lit.sort((a, b) => a[0] - b[0]);
+      lit = []; for (const it of rooms.values()) { const f = it.group.userData.flame; if (f) { const g = it.group.position, x = g.x + f[0], z = g.z + f[2]; lit.push([Math.hypot(x - spotX, z - spotZ), x, it, z]); } } lit.sort((a, b) => a[0] - b[0]);
     }
     flames.forEach((l, i) => { const f = lit[i]; if (f) l.position.set(f[1] * .97 + f[2].group.position.x * .03, f[2].group.position.y + .75, f[3] * .97 + f[2].group.position.z * .03); l.intensity = f ? 1.5 * flick(i + 4, .1) : 0; });
     halo.opacity = .5 * flick(3, .06);
-    if (!calm() && clock > bubble) { bubble = clock + .5 + Math.random() * 1.1; const a = Math.random() * 6.3, d = 1 + Math.random() * eye.far * .5; wave(new T.Vector3(eye.x + Math.cos(a) * d, WATER + .025, eye.z + Math.sin(a) * d), '#8d9c55', .16 + Math.random() * .16, 1500); }
+    if (!calm() && clock > bubble) { bubble = clock + .5 + Math.random() * 1.1; const a = Math.random() * 6.3, d = 1 + Math.random() * eye.far * .5; wave(new T.Vector3(spotX + Math.cos(a) * d, WATER + .025, spotZ + Math.sin(a) * d), '#8d9c55', .16 + Math.random() * .16, 1500); }
     { const b = beasts.body; dread.intensity = b.visible ? 1.5 + Math.sin(clock * 2.2) * .5 : 0; dread.position.set(b.position.x, b.position.y + .8, b.position.z); }
     const wide = Math.max(1, eye.far / 9); for (const m of mist) { const u = m.userData; u.a += dt * u.s; m.position.set(eye.x + Math.cos(u.a) * u.r * 4 * wide, .12, eye.z + Math.sin(u.a * 1.3) * u.r * 3.4 * wide); }
     // The signs along the bottom cover some of the picture, so aim a little lower than the middle.
-    const drop = (pad.low - pad.top) / 2 * 2 * eye.far * Math.tan(cam.fov * Math.PI / 360) / H, sx = Math.sin(eye.yaw), cz = Math.cos(eye.yaw), tx = eye.x + sx * drop, tz = eye.z + cz * drop;
+    const drop = (pad.low - pad.top) / 2 * 2 * eye.far * Math.tan(38 * Math.PI / 360) / H, sx = Math.sin(eye.yaw), cz = Math.cos(eye.yaw), tx = eye.x + sx * drop, tz = eye.z + cz * drop;
     cam.position.set(tx + sx * Math.cos(eye.tilt) * eye.far, Math.sin(eye.tilt) * eye.far, tz + cz * Math.cos(eye.tilt) * eye.far); cam.lookAt(tx, 0, tz);
-    if (shake > .01) { cam.position.x += (Math.random() - .5) * shake * .16; cam.position.y += (Math.random() - .5) * shake * .16; shake *= Math.exp(-dt * 6); }
+    const m = inout(mix); if (m > 0) { // through your eyes, or on the way there or back
+      above.position.copy(cam.position); above.quaternion.copy(cam.quaternion); const fov = lens(), up = look.up - (pad.low - pad.top) / 2 / H * fov * Math.PI / 180;
+      cam.position.copy(head); cam.lookAt(head.x + Math.cos(look.a) * Math.cos(up), head.y + Math.sin(up), head.z + Math.sin(look.a) * Math.cos(up));
+      if (m < 1) { cam.position.lerp(above.position, 1 - m); cam.quaternion.slerp(above.quaternion, 1 - m); } cam.fov = 38 + (fov - 38) * m; cam.near = .1 - .07 * m; cam.updateProjectionMatrix();
+    } else if (cam.fov !== 38) { cam.fov = 38; cam.near = .1; cam.updateProjectionMatrix(); }
+    if (shake > .01) { const much = shake * (on ? .07 : .16); cam.position.x += (Math.random() - .5) * much; cam.position.y += (Math.random() - .5) * much; shake *= Math.exp(-dt * 6); }
     sun.target.position.set(eye.x, 0, eye.z); sun.position.set(eye.x - 5, 10, eye.z - 4); world.fog.near = eye.far + 4; world.fog.far = eye.far + 20 + span * 1.6 * Math.max(0, eye.far / 12 - .6);
+    if (m > 0) { sun.target.position.set(spotX, 0, spotZ); sun.position.set(spotX - 5, 10, spotZ - 4); world.fog.near += (1.6 - world.fog.near) * m; world.fog.far += (7.5 - world.fog.far) * m; }
     gl.render(world, cam); after?.();
     raf = requestAnimationFrame(frame); if (calm() && !active) { cancelAnimationFrame(raf); raf = 0; }
   }
-  const P = new T.Vector3();
+  const P = new T.Vector3(), seen = (x, y, z) => { // a point on screen. Behind the camera a projection is upside down, so that is worked out first.
+    const behind = P.set(x, y, z).applyMatrix4(cam.matrixWorldInverse).z > -cam.near; P.applyMatrix4(cam.projectionMatrix); return { x: (P.x + 1) / 2 * W, y: (1 - P.y) / 2 * H, behind };
+  };
   return {
     draw, wake,
+    /** First person on or off. It stays set while your thief is out of the ruin, but then you see the ruin from above. */
+    get inside() { return inside; }, set inside(x) { inside = !!x; swap(); wake(); },
+    /** Looks at doorway d of your room, 0 to 5. */
+    face(d) { peek = null; gaze(d * SIDE); wake(); },
+    /** Turns by steps of 60 degrees. More than 0 is to the right. */
+    turn,
+    /** Which way you look, as an angle in the x,z plane. */
+    get facing() { return look.a; },
+    /** Where doorway d of your own room is on screen, in pixels. up: height above your floor. */
+    doorway(d, up = .6) { const k = home() ?? view?.players[me].at ?? '0,0', s = spot(k); return seen(s.x + Math.cos(d * SIDE) * .8, heightOf(k) + up, s.z + Math.sin(d * SIDE) * .8); },
     /** Where a room is on screen, in pixels from the canvas's corner. up: height above the floor. */
-    place(k, up = 0) { const s = spot(k); P.set(s.x, up, s.z).project(cam); return { x: (P.x + 1) / 2 * W, y: (1 - P.y) / 2 * H, behind: P.z > 1 }; },
+    place(k, up = 0) { const s = spot(k); return seen(s.x, up, s.z); },
     /** How wide a room looks, in pixels. */
-    get roomSize() { return R3 * H / (2 * eye.far * Math.tan(cam.fov * Math.PI / 360)); },
+    get roomSize() { return on ? 200 : R3 * H / (2 * eye.far * Math.tan(38 * Math.PI / 360)); },
     /** A point part of the way from one room to another, for signs that should not hide either. */
-    between(a, b, part, up = 0) { const s = spot(a).lerp(spot(b), part); P.set(s.x, up, s.z).project(cam); return { x: (P.x + 1) / 2 * W, y: (1 - P.y) / 2 * H, behind: P.z > 1 }; },
+    between(a, b, part, up = 0) { const s = spot(a).lerp(spot(b), part); return seen(s.x, up, s.z); },
     onFrame(f) { after = f; }, margins(top, low) { pad = { top, low }; },
     /** 1 is as dark as it was meant to be; more is brighter. */
     set light(x) { gl.toneMappingExposure = x; wake(); },
     /** Which side of the picture the Listener is on: -1 left, 1 right. */
-    get side() { P.copy(beasts.body.position).project(cam); return Math.max(-1, Math.min(1, P.x)); },
+    get side() { if (on) return Math.sin(Math.atan2(beasts.body.position.z - head.z, beasts.body.position.x - head.x) - look.a); P.copy(beasts.body.position).project(cam); return Math.max(-1, Math.min(1, P.x)); },
     /** How many rooms away the Listener is, or 99. */
     get danger() { const m = thieves.get(me)?.model.position; return m && beasts.body.visible ? m.distanceTo(beasts.body.position) / R3 : 99; },
     get following() { return following; }, get size() { return { W, H }; },
-    follow() { following = true; glance = null; Object.assign(want, { far: near(), tilt: .92, yaw: turnTo(want.yaw, 0) }); onLook?.(true); wake(); },
+    follow() { if (on) gaze(Math.round(look.a / SIDE) * SIDE); following = true; glance = null; Object.assign(want, { far: near(), tilt: .92, yaw: turnTo(want.yaw, 0) }); onLook?.(true); wake(); },
     overview() { following = false; glance = null; Object.assign(want, { x: 0, z: 0, far: whole(), tilt: 1.2, yaw: turnTo(want.yaw, 0) }); onLook?.(false); wake(); },
-    zoom(by) { let_go(); want.far *= by; hold(); wake(); },
+    zoom(by) { if (on) { widen(by); return wake(); } let_go(); want.far *= by; hold(); wake(); },
     get stats() { return { calls: gl.info.render.calls, triangles: gl.info.render.triangles, rooms: rooms.size, ratio }; },
   };
 }
