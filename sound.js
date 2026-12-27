@@ -94,6 +94,7 @@ export function createSound({ volume = .7 } = {}) {
     dare: () => { for (const [i, p] of [294, 370, 494].entries()) tone(p, p, .35, .07, { type: 'triangle', at: i * .09, echo: .7 }); },
     escaped: () => { for (const [i, p] of [196, 246.9, 293.7, 392].entries()) tone(p, p, 1.3, .08, { type: 'triangle', at: i * .15, attack: .03, echo: 1.1 }); puff(400, 1600, .9, .07, { at: .4, attack: .3 }); },
     lost: () => { tone(210, 52, 2.2, .16, { type: 'triangle', attack: .1, wobble: 3, echo: 1.3 }); for (let i = 0; i < 10; i++) tone(rand(120, 200), rand(260, 460), .1, .065 * (1 - i / 13), { at: .5 + i * .16 }); },
+    chat: () => { tone(620, 780, .09, .07, { echo: .5 }); tone(930, 930, .16, .05, { at: .08, echo: .7 }); },
     turn: () => { tone(330, 330, .5, .05, { type: 'triangle', echo: .8 }); tone(440, 440, .6, .05, { type: 'triangle', at: .13, echo: .8 }); },
   };
   const NAME = { play: 'card', buy: 'buy', grab: 'buy', caveins: 'cavein' }, BIG = ['relic', 'cavein', 'water', 'wake', 'hurt', 'escaped', 'lost', 'sprung'];

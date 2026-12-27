@@ -69,13 +69,13 @@ export function newGame({ players, seed = 1, size = RADIUS, alert = 1 }) {
   const rim = ringPath(size), spin = rnd(s), many = players.length + 1;
   for (let i = 0; i < many; i++) {
     const k = rim[Math.floor(((spin + i / many) % 1) * rim.length)];
-    s.relics[k] = { value: 10 + (i % 3) * 2, at: k };
+    s.relics[k] = { value: RELIC_WORTH.rim[i % 3], at: k };
   }
   // And one lesser relic for each thief, a ring further in, for anyone willing to carry more.
   const inner = ringPath(size - 1);
   for (let i = 0; i < players.length; i++) {
     const k = inner[Math.floor(((spin + (i + .5) / players.length) % 1) * inner.length)];
-    s.relics[k] = { value: 3 + (i % 2), at: k };
+    s.relics[k] = { value: RELIC_WORTH.inner[i % 2], at: k };
   }
   s.players = players.map((p, seat) => {
     const deck = ownDeck(p);
@@ -172,7 +172,7 @@ function useCard(s, p, id) {
 }
 
 // ---- moving
-export const MAX_RELICS = 3, SIGHT = 2;
+export const MAX_RELICS = 3, SIGHT = 2, RELIC_WORTH = { rim: [10, 12, 14], inner: [3, 4] };
 /** How many relics a thief is carrying. */
 export const carried = p => p.relic ? p.relic.all?.length ?? 1 : 0;
 const clatter = p => Math.max(0, carried(p) - 1); // relics knock together: 1 noise a move for each one past the first

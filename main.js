@@ -5,6 +5,8 @@ import { CARDS, cardLines } from './src/cards.js';
 import { paceOf } from './src/pace.js';
 import { createSound } from './sound.js';
 import { seasonRun } from './season.js';
+import { createHelp } from './help.js';
+import { createChat } from './chat.js';
 import { rattle, COLORS, hex, room, thief, listener, gem, scene, sign } from './art.js';
 
 const $ = id => document.getElementById(id);
@@ -45,7 +47,7 @@ function show() {
   }, hurry ? 30 : v.players[0].status === 'in' ? linger : Math.min(linger, 900));
 }
 function begin(state) {
-  if (ws) { const old = ws; ws = null; old.close(); keepSeat(null); }
+  if (ws) { const old = ws; ws = null; old.close(); keepSeat(null); chat.off(); }
   game = state; v = null; enter(); show();
 }
 function enter() {
@@ -54,7 +56,7 @@ function enter() {
   for (const d of document.querySelectorAll('dialog[open]')) d.close();
 }
 function leave() {
-  clearTimeout(timer); clearTimeout(ending); ending = 0; const old = ws; ws = null; old?.close(); keepSeat(null);
+  clearTimeout(timer); clearTimeout(ending); ending = 0; const old = ws; ws = null; old?.close(); keepSeat(null); chat.off();
   game = v = table = null;
   for (const d of document.querySelectorAll('dialog[open]')) d.close();
   $('game').hidden = true; $('menu').hidden = false; $('lobby').hidden = true; $('solo').hidden = false; $('online').hidden = !ONLINE; offerResume(); run.refresh();
@@ -176,10 +178,15 @@ function placeSigns() { // after every picture: keep the badges on their rooms, 
   const { W, H } = deep.size, low = H < 480 ? 50 : 92, put = (e, x, y) => { e.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) translate(-50%,-50%)`; };
   deep.margins(H < 400 ? 40 : 56, low); $('far').classList.toggle('near', deep.danger < 2.3); if (v && !(++signs % 15)) placeListener();
   const from = v?.players[v.me].at, small = deep.roomSize < 62; // too far away to tap one room: a tap brings you closer
-  for (const e of $('tags').children) { const s = deep.between(from, e.dataset.at, deep.roomSize < 110 ? .8 : .6, .1); e.hidden = small || s.behind || s.x < 0 || s.y < 40 || s.x > W || s.y > H; put(e, s.x, s.y); }
+  const t = $('talk'), side = t.offsetLeft + t.offsetWidth, under = t.offsetTop + t.offsetHeight, over = t.offsetTop; // the Chat button, all 0 when there is none
+  for (const e of $('tags').children) {
+    const s = deep.between(from, e.dataset.at, deep.roomSize < 110 ? .8 : .6, .1); e.hidden = small || s.behind || s.x < 0 || s.y < 40 || s.x > W || s.y > H; let { x, y } = s;
+    const right = side + (e.children.length > 1 ? 40 : 24) - x, down = under + 24 - y; if (side && right > 0 && down > 0 && y > over - 24) right < down ? x += right : y += down; // step out from behind Chat, the short way
+    put(e, x, y);
+  }
   const shown = []; for (const e of $('far').children) { // the Listener and home come first, then the nearest relic
     const s = deep.place(e.dataset.at, .5), cx = W / 2, cy = (70 + H - low) / 2, dx = (s.x - cx) * (s.behind ? -1 : 1), dy = (s.y - cy) * (s.behind ? -1 : 1), f = Math.max(Math.abs(dx) / (cx - 30), Math.abs(dy) / (cy - 70 - 32));
-    e.hidden = !s.behind && (f <= 1.06 || (s.x > 22 && s.x < W - 22 && s.y > 76 && s.y < H - 40)); if (e.hidden) continue; let x = cx + dx / f, y = cy + dy / f; if (x > W - 170 && y < 124 && !$('snare').hidden) y = 124;
+    e.hidden = !s.behind && (f <= 1.06 || (s.x > 22 && s.x < W - 22 && s.y > 76 && s.y < H - 40)); if (e.hidden) continue; let x = cx + dx / f, y = cy + dy / f; if (x > W - 170 && y < 124 && !$('snare').hidden) y = 124; if (side && x < side + 24 && y < under + 26) y = under + 26;
     const hit = () => shown.some(([a, b]) => Math.hypot(a - x, b - y) < 46);
     if (hit() && e.className === 'gem') { e.hidden = true; continue; } for (let i = 0, by = x > cx ? -46 : 46; i < 3 && hit(); i++) x += by;
     shown.push([x, y]); put(e, x, y); e.firstChild.style.transform = `rotate(${Math.atan2(dy, dx).toFixed(2)}rad)`;
@@ -236,7 +243,8 @@ function drawRuin(p, my) {
     for (const [k, art, c, n] of far) {
       const [x, y] = at(k), dx = x - cx, dy = y - cy, rx = w / 2 - pad.x, ry = h / 2 - (dy < 0 ? pad.top : pad.low);
       const f = Math.max(Math.abs(dx) / rx, Math.abs(dy) / ry); if (f <= 1 || (Math.abs(dx) < w / 2 - 6 * u && dy > 62 * u - h / 2 && dy < h / 2 - 8 * u)) continue;
-      let px = dx / f, py = dy / f; if (canSet(p, my) && px > w / 2 - 162 * u && py < 124 * u - h / 2) py = 124 * u - h / 2; // step out from behind the rattle button
+      let px = dx / f, py = dy / f; if (canSet(p, my) && px > w / 2 - 162 * u && py < 124 * u - h / 2) py = 124 * u - h / 2; // step out from behind the rattle button, and Chat
+      const t = $('talk'), low = (t.offsetTop + t.offsetHeight + 24) * u - h / 2; if (t.offsetWidth && px < (t.offsetLeft + t.offsetWidth + 24) * u - w / 2 && py < low) py = low;
       const hit = () => shown.some(([a, b]) => Math.hypot(a - px, b - py) < 40 * u); if (hit() && n) continue;
       for (let i = 0, by = (px > 0 ? -42 : 42) * u; i < 3 && hit(); i++) px += by; shown.push([px, py]);
       const a = Math.atan2(dy, dx) * 180 / Math.PI;
@@ -322,8 +330,8 @@ function finish() {
   const list = [...v.players].sort((a, b) => b.score.total - a.score.total || (a.place ?? 9) - (b.place ?? 9)), w = v.players[v.winner], me = v.players[v.me];
   const again = game?.season ? '<button class="go hot" data-season>To the Dry Room</button>' : game || table?.host ? '<button class="go hot" data-again>Race again</button>' : '<span>Waiting for the host to start another race.</span>';
   $('end').innerHTML = `<svg viewBox="-46 -42 92 78" aria-hidden="true">${thief(COLORS[w.seat], w.status === 'escaped')}</svg><h2>${w.seat === v.me ? 'You won' : `${esc(w.name)} won`}</h2><p>${me.status === 'escaped' ? `You got out${me.place === 1 ? ' first' : ''} with ${many(me.score.total, 'point')}.` : `You never made it out, but kept ${many(me.score.total, 'point')}.`}</p>
-  <table><tr><th>Thief</th><th>Relics</th><th>Pearls</th><th>Cards</th><th>Exit</th><th>Total</th></tr>${list.map(t => `<tr${t.seat === v.me ? ' class="me"' : ''}><td><i style="--c:${COLORS[t.seat]}"></i>${esc(t.name)}</td><td>${t.score.relic}</td><td>${t.score.pearls}</td><td>${t.score.cards}</td><td>${t.score.race}</td><td><b>${t.score.total}</b></td></tr>`).join('')}</table><div class="row">${again}<button class="go" data-menu>Menu</button></div>`;
-  if (!$('end').open) $('end').showModal();
+  <table><tr><th>Thief</th><th>Relics</th><th>Pearls</th><th>Cards</th><th>Exit</th><th>Total</th></tr>${list.map(t => `<tr${t.seat === v.me ? ' class="me"' : ''}><td><i style="--c:${COLORS[t.seat]}"></i>${esc(t.name)}</td><td>${t.score.relic}</td><td>${t.score.pearls}</td><td>${t.score.cards}</td><td>${t.score.race}</td><td><b>${t.score.total}</b></td></tr>`).join('')}</table><div class="row">${again}${table ? '<button class="go" data-chat>Chat</button>' : ''}<button class="go" data-menu>Menu</button></div>`;
+  chat.buttons(); if (!$('end').open) $('end').showModal();
 }
 
 // ---- taps
@@ -335,12 +343,13 @@ async function playAll() { // draws can add cards, so keep going until the hand 
 const first = h => { const i = h.findIndex(id => CARDS[id].next); return i >= 0 ? i : 0; };
 document.addEventListener('click', e => {
   if (e.target.closest('#board.tiny')) { whole = false; return draw(); }
-  const t = e.target.closest('[data-bots],[data-help],[data-close],[data-do],[data-play],[data-buy],[data-dir],[data-spin],[data-keep],[data-all],[data-shop],[data-hurry],[data-results],[data-again],[data-menu],[data-start],[data-back],[data-season]');
+  const t = e.target.closest('[data-bots],[data-help],[data-chat],[data-close],[data-do],[data-play],[data-buy],[data-dir],[data-spin],[data-keep],[data-all],[data-shop],[data-hurry],[data-results],[data-again],[data-menu],[data-start],[data-back],[data-season]');
   if (!e.target.closest('#shop,[data-shop]')) $('shop').classList.remove('open');
   if (!t) return;
   const d = t.dataset; $('call').innerHTML = '';
   if (d.bots) race(+d.bots);
-  else if ('help' in d) { $('help').showModal(); $('help').scrollTop = 0; } // focus lands on the button at the bottom
+  else if ('help' in d) { openHelp(d.help); }
+  else if ('chat' in d) { const over = $('end').open; if (over) $('end').close(); chat.toggle(over || undefined); }
   else if ('close' in d) t.closest('dialog').close();
   else if ('again' in d) game ? race(v.players.length - 1) : tellHost({ t: 'start' });
   else if ('season' in d) { leave(); run.open(); }
@@ -386,6 +395,8 @@ function connect(hello) {
       if (d.gone) { leave(); lobbyNote(d.msg); }
       else if (v) { warn = d.msg; draw(); } else lobbyNote(d.msg);
     }
+    if (d.t === 'chats') chat.load(d.lines);
+    if (d.t === 'chat') chat.add(d.line);
     if (d.t === 'lobby') { table = d; keepSeat({ code: d.code, token: d.token }); if (!v) lobby(); else if ($('end').open) finish(); }
     if (d.t === 'view') { const fresh = !v || (v.over && !d.view.over); v = d.view; warn = ''; due = d.left > 0 ? Date.now() + d.left : 0; if (fresh) enter(); draw(); }
   };
@@ -397,10 +408,13 @@ function connect(hello) {
     setTimeout(() => ws === sock && connect({ t: 'rejoin', ...seat }), 1500);
   };
 }
+const chat = createChat({ panel: $('chat'), peek: $('peek'), esc, colors: COLORS, blip: () => sound.play('chat'), send: text => { if (ws?.readyState !== 1) return false; ws.send(JSON.stringify({ t: 'chat', text })); return true; } });
+new ResizeObserver(([e]) => { e.target.scrollTop = e.target.scrollHeight; }).observe($('chat').querySelector('ul')); // a keyboard that shrinks the page must not hide the newest line
 const lobbyNote = t => { $('lobby').hidden = false; $('lobby').innerHTML = `<p class="note">${esc(t)}</p>`; };
 function lobby() {
   $('lobby').hidden = false; $('online').hidden = $('solo').hidden = $('resume').hidden = true;
-  $('lobby').innerHTML = `<span>Table code</span><strong>${esc(table.code)}</strong><p>Friends open this page and type the code to join.</p><ul>${table.seats.map((n, i) => `<li><i style="--c:${COLORS[i]}"></i>${esc(n)}</li>`).join('')}</ul>${table.host ? (table.seats.length < 2 ? '<p>If nobody joins, you will race a bot.</p>' : '') : '<p>Waiting for the host to start.</p>'}<div class="row">${table.host ? '<button type="button" class="go hot" data-start>Start the race</button>' : ''}<button type="button" class="plain" data-menu>Leave table</button></div>`;
+  $('lobby').innerHTML = `<span>Table code</span><strong>${esc(table.code)}</strong><p>Friends open this page and type the code to join.</p><ul>${table.seats.map((n, i) => `<li><i style="--c:${COLORS[i]}"></i>${esc(n)}</li>`).join('')}</ul>${table.host ? (table.seats.length < 2 ? '<p>If nobody joins, you will race a bot.</p>' : '') : '<p>Waiting for the host to start.</p>'}<div class="row">${table.host ? '<button type="button" class="go hot" data-start>Start the race</button>' : ''}<button type="button" class="go" data-chat>Chat</button><button type="button" class="plain" data-menu>Leave table</button></div>`;
+  chat.buttons();
 }
 function offerResume() {
   let saved = store.get('hushwater-race-3');
@@ -409,11 +423,7 @@ function offerResume() {
 }
 const run = seasonRun({ page: $('menu'), row: $('seasonmenu'), screen: $('season'), begin, toMenu: leave });
 $('scene').innerHTML = scene(); in3d();
-document.querySelector('[data-catch]').textContent = CATCH;
-document.querySelector('[data-loudest]').textContent = engine.NOISE_CAP;
-document.querySelector('[data-start-water]').textContent = WATER_START;
-document.querySelector('[data-warning]').textContent = WATER_WARNING;
-document.querySelector('[data-every]').textContent = WATER_EVERY;
+const openHelp = createHelp($('help'), look);
 offerResume();
 if (ONLINE) {
   $('online').hidden = false; $('nick').value = store.get('hushwater-name') ?? '';
