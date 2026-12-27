@@ -172,7 +172,8 @@ function useCard(s, p, id) {
 }
 
 // ---- moving
-export const MAX_RELICS = 3, SIGHT = 2, RELIC_WORTH = { rim: [10, 12, 14], inner: [3, 4] };
+const SIDES = [0, 1, 2, 3, 4, 5];
+export const MAX_RELICS = 3, SIGHT = 2, SHINY = ['pearls', 'spring'], RELIC_WORTH = { rim: [10, 12, 14], inner: [3, 4] };
 /** How many relics a thief is carrying. */
 export const carried = p => p.relic ? p.relic.all?.length ?? 1 : 0;
 const clatter = p => Math.max(0, carried(p) - 1); // relics knock together: 1 noise a move for each one past the first
@@ -204,7 +205,7 @@ function walks(s, from) { // how many rooms the Listener must cross to reach a r
 }
 
 function arrive(s, p, k) {
-  p.at = k;
+  p.at = k; p.lit = [...new Set([...(p.lit ?? []), ...SIDES.map(d => step(k, d))])];
   const room = s.rooms[k];
   if (room.kind === 'pearls' && !room.used) { room.used = true; p.pearls += room.n; say(s, 'pearls', { seat: p.seat, n: room.n }); }
   if (room.trap !== undefined && room.trap !== p.seat) { // someone else's rattle goes off, once
@@ -426,11 +427,12 @@ export function act(state, seat, action) {
 export function viewFor(s, seat) {
   const { rng, below, deck, ...open } = s, pub = copy(open);
   pub.me = seat; pub.roomsLeft = Object.keys(below).length + 1 - Object.keys(s.rooms).length;
-  // What the lanterns pick out: the kind of each unopened room near an open one, but not where its doorways are.
+  // Unopened rooms near an open one are dark shapes. Only things that shine show, and only to a thief who has stood next door.
+  const p = s.players[seat], next = new Set([...(p?.lit ?? []), ...(p?.status === 'in' ? SIDES.map(d => step(p.at, d)) : [])]);
   pub.glimpse = {};
-  for (const k in s.rooms) { const [q, r] = at(k); for (let a = -SIGHT; a <= SIGHT; a++) for (let b = Math.max(-SIGHT, -a - SIGHT); b <= Math.min(SIGHT, -a + SIGHT); b++) { const n = key(q + a, r + b); if (!s.rooms[n] && below[n] && !pub.glimpse[n] && s.pending?.at !== n) pub.glimpse[n] = s.relics[n] ? 'vault' : below[n].kind; } }
+  for (const k in s.rooms) { const [q, r] = at(k); for (let a = -SIGHT; a <= SIGHT; a++) for (let b = Math.max(-SIGHT, -a - SIGHT); b <= Math.min(SIGHT, -a + SIGHT); b++) { const n = key(q + a, r + b); if (!s.rooms[n] && below[n] && !pub.glimpse[n] && s.pending?.at !== n) pub.glimpse[n] = s.relics[n] ? 'vault' : next.has(n) && SHINY.includes(below[n].kind) ? below[n].kind : 'dark'; } }
   pub.players = pub.players.map(p => {
-    const { deck: d, hand, ...rest } = p;
+    const { deck: d, hand, lit, ...rest } = p;
     const mine = p.seat === seat;
     return { ...rest, hand: mine ? hand : [], handSize: hand.length, deckSize: d.length, deckList: mine ? [...d].sort() : [] };
   });

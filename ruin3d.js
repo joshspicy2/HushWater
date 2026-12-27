@@ -40,7 +40,7 @@ function roomModel(r, seed) {
 /** A room nobody has opened yet, as a lantern picks it out: a drowned floor with whatever it holds showing through the murk. */
 const murk = new T.MeshLambertMaterial({ vertexColors: true, transparent: true, opacity: .62 });
 function glimpseModel(kind, seed) {
-  const some = chance(seed), base = new T.Color(FLOOR[kind] ?? '#b3a692').multiplyScalar(.62), parts = [[rod(.86, .86, .05, 6), '#' + base.getHexString(), 0, -.03, 0]];
+  const some = chance(seed), base = new T.Color(FLOOR[kind] ?? '#b3a692').multiplyScalar(kind === 'dark' ? .34 : .62), parts = [[rod(.86, .86, .05, 6), '#' + base.getHexString(), 0, -.03, 0]];
   if (kind === 'chest') parts.push([box(.42, .2, .28), '#a8683a', 0, .1], [box(.44, .09, .3), '#c4824c', 0, .25], [box(.07, .3, .31), '#e9c15a', 0, .15]);
   parts.push(...props(kind, { n: 2 }, some)); return mesh(parts, murk, false);
 }

@@ -11,7 +11,7 @@ const START = STARTERS.map(c => `${c.copies} ${c.name}`).join(', '), OUT = E.RAC
 
 const steps = () => `<p class="lead">You are a thief in a sinking ruin. Find a relic, carry it home, and finish with the most points.</p>` + list('ol', [
   '<b>Play your cards.</b> Tap a card in your hand, or tap Play all. Cards give you steps to move, pearls to spend and hush to stay quiet.',
-  '<b>Look around.</b> Faint outlines show what nearby rooms hold. Pink gems at the edge of the picture point to relics. Drag to look, pinch or scroll to zoom, and tap Follow me to come back.',
+  '<b>Look around.</b> Dark shapes are rooms nobody has opened. From next door you can spot pearls and springs, because they shine. Pink gems at the edge of the picture point to relics. Drag to look, pinch or scroll to zoom, and tap Follow me to come back.',
   '<b>See it through your thief\'s eyes.</b> Tap First person to stand in the ruin, and From above to come back. Drag or tap the arrows to turn. A number on an arrow counts the ways to go on that side. The small map keeps the way you face at the top.',
   '<b>Tap a glowing room to move.</b> The number is its cost in steps. The pink number is the noise you will make.',
   '<b>Open new rooms.</b> Walk into the dark, tap Turn room until the doorways suit you, then tap Keep it. Whoever opens a room gets first pick of what is inside.',
@@ -46,7 +46,8 @@ const rules = () => [
     'Walking into an unopened room costs the same, and adds 1 noise.',
     'Squeezing through a wall costs 2 steps instead of 1, and adds 2 noise.',
     'Hurrying is loud: from your fifth room in one turn, each makes 1 extra noise.',
-    `Your lantern shows what is in unopened rooms up to ${E.SIGHT} rooms from any open one. You see the doorways only when you open it.`,
+    'Rooms nobody has opened are dark. Relics always show. Pearls and springs shine, so you spot them once you have stood next door. Chests, chimes, moss and peddlers stay a surprise until you open the room.',
+    'A noise number with a + means the room is dark, and could be louder than that.',
   ])],
   ['What rooms do', '<ul class="rooms">' + [
     ['pearls', 'Loose pearls', '2 pearls for the first thief in, or 3 if the room is 3 or more rooms from the Landing.'],
