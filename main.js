@@ -3,6 +3,7 @@ import * as engine from './src/engine.js';
 import { botAct } from './src/bot.js';
 import { CARDS, cardLines } from './src/cards.js';
 import { paceOf } from './src/pace.js';
+import { createSound } from './sound.js';
 import { seasonRun } from './season.js';
 import { rattle, COLORS, hex, room, thief, listener, gem, scene, sign } from './art.js';
 
@@ -66,7 +67,23 @@ const mine = () => v.turn === v.me && !v.over && v.players[v.me].status === 'in'
 
 const canSet = (p, my) => my && !v.pending && !trapBlock(v, p);
 const stat = (k, n, word, cls = '') => `<span class="stat ${cls}">${sign(k)}<b>${n}</b><i>${word}</i></span>`;
+const sound = createSound({ volume: store.get('hushwater-volume') ?? .7 });
+let heard = 0, heardTurn = false;
+/** Plays whatever has been logged since last time, and tells the sound where the Listener is. */
+function listen() {
+  const top = v.log.at(-1)?.id ?? 0, first = !heard || top < heard || opening, news = first ? [] : v.log.filter(e => e.id > heard), my = mine(); heard = top;
+  sound.hear(news, { brief: hurry, wetAt: s => flooded(v, v.players[s].at) });
+  if (my && !heardTurn && !first && !news.some(e => e.type === 'hurt')) setTimeout(() => sound.play('turn'), news.length ? 500 : 0); heardTurn = my;
+  if (flat || !deep) placeListener();
+}
+function placeListener() {
+  const p = v.players[v.me], on = v.listener && p.status === 'in' && !v.over, hunted = on && p.noise > 0 && !flooded(v, p.at) && p.noise >= Math.max(...v.players.filter(x => x.status === 'in').map(x => x.noise));
+  if (!on) return sound.listener(99, 0, false);
+  if (deep && !flat) return sound.listener(deep.danger, deep.side, hunted);
+  const [q, r] = parse(v.listener), [a, b] = parse(p.at); sound.listener(engine.dist(v.listener, p.at), (q - a + (r - b) / 2) / 3, hunted);
+}
 function draw() {
+  listen();
   const p = v.players[v.me], my = mine(), focus = document.activeElement?.closest?.('#game [data-play],#game [data-buy],#game [data-do],#game [data-spin],#game [data-dir]');
   $('thieves').className = 'n' + v.players.length;
   $('thieves').innerHTML = v.players.map(t => `<div class="thief${t.seat === v.turn && !v.over ? ' on' : ''}${t.status !== 'in' ? ' gone' : ''}" style="--c:${COLORS[t.seat]}"><strong><span>${esc(t.name)}</span>${t.relic && t.status === 'in' ? stat('relic', t.relic.value, 'relic', 'relic') : ''}</strong>${t.status === 'escaped' ? `<p>Got out ${t.relic ? stat('relic', t.relic.value, 'relic', 'relic') : ''}</p>` : t.status === 'lost' ? '<p>Lost below</p>' : `<div class="air" role="img" aria-label="Air ${t.air} of ${MAX_AIR}">${Array.from({ length: MAX_AIR }, (_, i) => `<i${i < t.air ? ' class="full"' : ''}></i>`).join('')}</div><p>${stat('noise', t.noise, 'noise')}${stat('pearl', t.pearls, t.pearls === 1 ? 'pearl' : 'pearls')}${t.quiet ? stat('hush', t.quiet, 'quiet') : ''}</p>`}</div>`).join('');
@@ -131,6 +148,7 @@ function movesFor(p, my) {
 }
 
 // ---- the ruin in 3D, with the flat map behind it for devices that can't, or people who would rather not
+let light = store.get('hushwater-light') ?? 100;
 let deep = null, deepLoading = null, flat = !!store.get('hushwater-flat'), fresh = true, reachable = [];
 function in3d() {
   if (flat) return false; if (deep) return true;
@@ -139,7 +157,7 @@ function in3d() {
       if (!v || !mine()) return; if (v.pending) { if (k === v.pending.at) { turned++; draw(); } return; }
       const m = reachable.find(x => x.to === k); if (deep.roomSize < 62) return deep.follow(); if (m) { $('call').innerHTML = ''; turned = 0; send({ type: 'move', dir: m.d }); }
     } });
-    deep.onFrame(placeSigns); if (v) draw();
+    deep.light = light / 100; deep.onFrame(placeSigns); if (v) draw();
   }).catch(e => { console.warn('3D is not available here, so the flat map is used.', e); flat = true; $('look').hidden = true; if (v) draw(); });
   return false;
 }
@@ -153,9 +171,10 @@ function draw3d(p, my) {
   $('far').innerHTML = far.map(([k, c, art, n]) => `<span class="${c}" data-at="${k}"><u></u>${art}${n ? `<b>${n}</b>` : ''}</span>`).join('');
   return reachable.length;
 }
+let signs = 0;
 function placeSigns() { // after every picture: keep the badges on their rooms, and the signs at the edge
   const { W, H } = deep.size, low = H < 480 ? 50 : 92, put = (e, x, y) => { e.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) translate(-50%,-50%)`; };
-  deep.margins(H < 400 ? 40 : 56, low); $('far').classList.toggle('near', deep.danger < 2.3);
+  deep.margins(H < 400 ? 40 : 56, low); $('far').classList.toggle('near', deep.danger < 2.3); if (v && !(++signs % 15)) placeListener();
   const from = v?.players[v.me].at, small = deep.roomSize < 62; // too far away to tap one room: a tap brings you closer
   for (const e of $('tags').children) { const s = deep.between(from, e.dataset.at, deep.roomSize < 110 ? .8 : .6, .1); e.hidden = small || s.behind || s.x < 0 || s.y < 40 || s.x > W || s.y > H; put(e, s.x, s.y); }
   for (const e of $('far').children) {
@@ -336,6 +355,10 @@ document.addEventListener('click', e => {
 document.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.dataset?.dir) { e.preventDefault(); turned = 0; send({ type: 'move', dir: +e.target.dataset.dir }); } });
 $('shut').onclick = () => $('shop').classList.remove('open');
 $('zoom').onclick = () => { if (deep && !flat) deep.following ? deep.overview() : deep.follow(); else { whole = !whole; draw(); } };
+$('loud').value = Math.round(sound.volume * 100); $('bright').value = light;
+$('loud').oninput = e => { sound.volume = e.target.value / 100; store.set('hushwater-volume', sound.volume); };
+$('loud').onchange = () => sound.play('pearls');
+$('bright').oninput = e => { light = +e.target.value; store.set('hushwater-light', light); if (deep) deep.light = light / 100; };
 $('look').onclick = () => { flat = !flat; store.set('hushwater-flat', flat || null); fresh = true; $('rest').close(); draw(); zoomLabel(); };
 $('pause').onclick = () => { $('restnote').textContent = game ? (game.over ? 'This race is over.' : 'If you leave, you can continue this race from the menu.') : 'If you leave, a bot takes your place at this table.'; $('rest').showModal(); };
 // A dialog tapped outside its edges closes, except the one that says you moved.

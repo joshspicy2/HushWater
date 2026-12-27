@@ -106,7 +106,7 @@ function numberSign(text) {
  */
 export function createRuin(canvas, { onTap, onLook, calm = () => false }) {
   const gl = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-  gl.shadowMap.enabled = true; gl.shadowMap.type = T.PCFSoftShadowMap; let ratio = Math.min(2, devicePixelRatio || 1);
+  gl.toneMapping = T.LinearToneMapping; gl.shadowMap.enabled = true; gl.shadowMap.type = T.PCFSoftShadowMap; let ratio = Math.min(2, devicePixelRatio || 1);
   const world = new T.Scene(), DEEP = '#050a07'; world.background = new T.Color(DEEP); world.fog = new T.Fog(DEEP, 10, 30);
   const cam = new T.PerspectiveCamera(38, 1, .1, 120), sky = new T.HemisphereLight('#8aa88f', '#0e1a10', .5), sun = new T.DirectionalLight('#a9c7b0', .6); // a little cold moonlight
   sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024); sun.shadow.bias = -.0012; sun.shadow.normalBias = .02; for (const k of ['left', 'bottom']) sun.shadow.camera[k] = -8; for (const k of ['right', 'top']) sun.shadow.camera[k] = 8; sun.shadow.camera.far = 40;
@@ -119,7 +119,7 @@ export function createRuin(canvas, { onTap, onLook, calm = () => false }) {
   const sea = new T.Mesh(new T.PlaneGeometry(90, 90).rotateX(-Math.PI / 2), new T.ShaderMaterial({
     transparent: true, fog: true, uniforms: T.UniformsUtils.merge([T.UniformsLib.fog, { t: { value: 0 } }]),
     vertexShader: 'varying vec2 p;\n#include <fog_pars_vertex>\nvoid main(){vec4 w=modelMatrix*vec4(position,1.);p=w.xz;vec4 mvPosition=viewMatrix*w;gl_Position=projectionMatrix*mvPosition;\n#include <fog_vertex>\n}',
-    fragmentShader: 'uniform float t;varying vec2 p;\n#include <common>\n#include <fog_pars_fragment>\nfloat h(vec2 i){return fract(sin(dot(i,vec2(127.1,311.7)))*43758.5);}\nfloat vn(vec2 x){vec2 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y);}\nvoid main(){float a=sin(p.x*1.1+t*.22+sin(p.y*.9-t*.16)*1.4),b=sin(p.y*1.3-t*.2+sin(p.x*.8+t*.13)*1.6);vec2 q=p+vec2(a,b)*.16;float n=vn(q*.55)*.55+vn(q*1.5+7.)*.3+vn(q*5.)*.15;float scum=smoothstep(.5,.64,n);float grain=.72+.28*sin(p.x*41.+sin(p.y*37.)*2.)*sin(p.y*43.+sin(p.x*31.)*2.);vec3 c=mix(vec3(.006,.013,.004),vec3(.022,.042,.010),.5+.25*(a+b));c=mix(c,vec3(.085,.125,.018)*grain,scum*.85);c+=vec3(.05,.07,.03)*smoothstep(.96,1.,sin(q.x*3.+q.y*2.+a*3.)*sin(q.y*4.-q.x+b*3.))*(1.-scum);gl_FragColor=vec4(c,mix(.88,.97,scum));\n#include <colorspace_fragment>\n#include <fog_fragment>\n}' }));
+    fragmentShader: 'uniform float t;varying vec2 p;\n#include <common>\n#include <fog_pars_fragment>\nfloat h(vec2 i){return fract(sin(dot(i,vec2(127.1,311.7)))*43758.5);}\nfloat vn(vec2 x){vec2 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y);}\nvoid main(){float a=sin(p.x*1.1+t*.22+sin(p.y*.9-t*.16)*1.4),b=sin(p.y*1.3-t*.2+sin(p.x*.8+t*.13)*1.6);vec2 q=p+vec2(a,b)*.16;float n=vn(q*.55)*.55+vn(q*1.5+7.)*.3+vn(q*5.)*.15;float scum=smoothstep(.5,.64,n);float grain=.72+.28*sin(p.x*41.+sin(p.y*37.)*2.)*sin(p.y*43.+sin(p.x*31.)*2.);vec3 c=mix(vec3(.006,.013,.004),vec3(.022,.042,.010),.5+.25*(a+b));c=mix(c,vec3(.085,.125,.018)*grain,scum*.85);c+=vec3(.05,.07,.03)*smoothstep(.96,1.,sin(q.x*3.+q.y*2.+a*3.)*sin(q.y*4.-q.x+b*3.))*(1.-scum);gl_FragColor=vec4(c,mix(.88,.97,scum));\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n#include <fog_fragment>\n}' }));
   sea.position.y = WATER; world.add(sea);
   // Lily pads drift all over, reeds crowd the outside. Rooms simply come up through them.
   let growth = null;
@@ -300,6 +300,10 @@ export function createRuin(canvas, { onTap, onLook, calm = () => false }) {
     /** A point part of the way from one room to another, for signs that should not hide either. */
     between(a, b, part, up = 0) { const s = spot(a).lerp(spot(b), part); P.set(s.x, up, s.z).project(cam); return { x: (P.x + 1) / 2 * W, y: (1 - P.y) / 2 * H, behind: P.z > 1 }; },
     onFrame(f) { after = f; }, margins(top, low) { pad = { top, low }; },
+    /** 1 is as dark as it was meant to be; more is brighter. */
+    set light(x) { gl.toneMappingExposure = x; wake(); },
+    /** Which side of the picture the Listener is on: -1 left, 1 right. */
+    get side() { P.copy(beasts.body.position).project(cam); return Math.max(-1, Math.min(1, P.x)); },
     /** How many rooms away the Listener is, or 99. */
     get danger() { const m = thieves.get(me)?.model.position; return m && beasts.body.visible ? m.distanceTo(beasts.body.position) / R3 : 99; },
     get following() { return following; }, get size() { return { W, H }; },
