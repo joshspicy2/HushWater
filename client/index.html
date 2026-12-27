@@ -28,7 +28,8 @@
 <div id="game" hidden>
   <header id="thieves"></header>
   <section id="ruin"><svg id="board" role="group" aria-label="The ruin"><g id="rooms"></g><g id="pawns"></g><g id="marks"></g></svg><canvas id="deep" tabindex="0" aria-label="The ruin in 3D. Drag to look around, pinch or scroll to zoom." hidden></canvas><div id="far" aria-hidden="true"></div><div id="tags" role="group" aria-label="Rooms you can step into"></div>
-    <p id="tide"></p><button id="talk" class="plain" data-chat hidden>Chat</button><div id="peek" aria-hidden="true"></div><div id="tools"><button id="zoom" class="plain"></button><button id="pause" class="plain">Menu</button></div><div id="snare"></div>
+    <div id="inner" hidden><button id="turnleft" class="plain" aria-label="Turn left"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4L7 12L15 20"/></svg><i></i></button><button id="turnright" class="plain" aria-label="Turn right"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4L17 12L9 20"/></svg><i></i></button><button id="map" aria-label="Small map. Tap to look from above"></button></div>
+    <p id="tide"></p><button id="talk" class="plain" data-chat hidden>Chat</button><div id="peek" aria-hidden="true"></div><div id="tools"><button id="view" class="plain" hidden></button><button id="zoom" class="plain"></button><button id="pause" class="plain">Menu</button></div><div id="snare"></div>
     <div id="call" aria-hidden="true"></div><div id="low"><div id="deed"></div><div id="news" aria-hidden="true"></div></div><p id="said" class="sr" aria-live="polite"></p></section>
   <aside id="shop"><h2><span>Market <small id="purse"></small></span><button id="shut" class="plain">Close</button></h2><div id="row"></div></aside>
   <footer><div id="bar"></div><div id="hand"></div><p id="deck"></p></footer>

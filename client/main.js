@@ -7,6 +7,7 @@ import { createSound } from './sound.js';
 import { seasonRun } from './season.js';
 import { createHelp } from './help.js';
 import { createChat } from './chat.js';
+import { createInside } from './minimap.js';
 import { rattle, COLORS, hex, room, thief, listener, gem, scene, sign } from './art.js';
 
 const $ = id => document.getElementById(id);
@@ -152,6 +153,7 @@ function movesFor(p, my) {
 // ---- the ruin in 3D, with the flat map behind it for devices that can't, or people who would rather not
 let light = store.get('hushwater-light') ?? 100;
 let deep = null, deepLoading = null, flat = !!store.get('hushwater-flat'), fresh = true, reachable = [];
+const inner = createInside({ deep: () => flat ? null : deep, start: !!store.get('hushwater-inside'), onSwitch: on => { store.set('hushwater-inside', on || null); draw(); } }); // the first-person view
 function in3d() {
   if (flat) return false; if (deep) return true;
   deepLoading ??= import('./ruin3d.js').then(m => {
@@ -166,7 +168,7 @@ function in3d() {
 function zoomLabel() { $('zoom').textContent = flat || !deep ? (whole ? 'Closer' : 'Whole ruin') : deep.following ? 'Whole ruin' : 'Follow me'; $('look').textContent = flat ? 'Show the ruin in 3D' : 'Show the flat map'; }
 function draw3d(p, my) {
   reachable = movesFor(p, my); if (v.pending) turned %= v.pending.options.length;
-  deep.draw(v, { moves: reachable, doors: v.pending?.options[my ? turned : 0], hurry, fresh }); fresh = false;
+  inner.draw(v, v.pending?.options[my ? turned : 0]); deep.draw(v, { moves: reachable, doors: v.pending?.options[my ? turned : 0], hurry, fresh }); fresh = false;
   $('tags').innerHTML = reachable.map(m => `<button class="tag3${m.trap ? ' snap' : ''}${m.wall ? ' wall' : ''}" data-dir="${m.d}" data-at="${m.to}" aria-label="${m.why}" title="${m.why}"><b>${m.cost}</b>${m.loudness ? `<i>${sign(m.trap ? 'rattle' : 'noise')}${m.loudness}</i>` : ''}</button>`).join('');
   const far = v.listener ? [[v.listener, 'ear', `<svg viewBox="-60 -72 120 124" aria-hidden="true">${listener()}</svg>`, '']] : []; if (p.relic || p.status !== 'in') far.push([HOME, 'home', sign('step'), '']);
   far.push(...near(p).map(r => [r.at, 'gem', sign('relic'), r.value])); // in order of importance: placeSigns drops a later one that would cover an earlier one
@@ -177,6 +179,7 @@ let signs = 0;
 function placeSigns() { // after every picture: keep the badges on their rooms, and the signs at the edge
   const { W, H } = deep.size, low = H < 480 ? 50 : 92, put = (e, x, y) => { e.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) translate(-50%,-50%)`; };
   deep.margins(H < 400 ? 40 : 56, low); $('far').classList.toggle('near', deep.danger < 2.3); if (v && !(++signs % 15)) placeListener();
+  if (inner.place($('tags').children, $('far').children, low)) return;
   const from = v?.players[v.me].at, small = deep.roomSize < 62; // too far away to tap one room: a tap brings you closer
   const t = $('talk'), side = t.offsetLeft + t.offsetWidth, under = t.offsetTop + t.offsetHeight, over = t.offsetTop; // the Chat button, all 0 when there is none
   for (const e of $('tags').children) {
@@ -195,7 +198,7 @@ function placeSigns() { // after every picture: keep the badges on their rooms, 
 /** Draws the ruin and returns how many rooms you can step into. */
 function drawRuin(p, my) {
   const deepOn = in3d(); $('deep').hidden = $('tags').hidden = $('far').hidden = !deepOn; $('board').toggleAttribute('hidden', deepOn);
-  if (deepOn) return draw3d(p, my);
+  if (deepOn) return draw3d(p, my); inner.draw(null);
   const box = $('ruin').getBoundingClientRect(), ratio = Math.max(1, box.width) / Math.max(1, box.height);
   const size = sizeOf(v); let cx = 0, cy = 0, h = S * (3 * size + 2.6), w = S * (Math.sqrt(3) * (2 * size + 1) + .55);
   if (!whole) { const f = p.status === 'in' ? p.at : v.players.find(x => x.status === 'in')?.at ?? HOME; [cx, cy] = at(f); w = S * 7.4; h = S * 6.4; }

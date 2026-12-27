@@ -72,6 +72,9 @@ Double-click **Play Hushwater online.bat**. It sets the game up the first time, 
 | `src/cards.js` | Every card, as plain data. |
 | `src/bot.js` | How bots choose their moves. They see only what a player in that seat would see. |
 | `client/` | The page: layout, looks, drawings and taps. |
+| `client/ruin3d.js` | The 3D ruin and its camera, from above or in first person. |
+| `client/inside3d.js` | How rooms look from inside. |
+| `client/minimap.js` | The mini map and buttons for first person. |
 | `server/host.js` | Serves the page and runs the online tables. |
 | `server/chat.js` | Table chat helpers, from [Ember Isle](https://github.com/jarrodjohnson-gif/emberisle) by Jarrod Johnson. |
 | `test/` | Automatic tests for the rules and the host. |
