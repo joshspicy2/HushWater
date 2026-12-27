@@ -36,8 +36,8 @@
 <dialog id="help"><h2>How to play</h2>
   <p><b>Win</b> by having the most points. Relics, pearls and good cards all count, and the first thieves out get a bonus.</p>
   <p><b>On your turn</b> play cards from your hand for steps, pearls and quiet. Tap a glowing room to move there. Drag to look around, pinch or scroll to zoom, twist two fingers to turn, and tap Follow me to come back. On a room: the number is its cost in steps, and the pink number is the noise it makes. Spend pearls in the Market to add better cards to your deck.</p>
-  <p><b>New rooms</b> appear when you walk into the dark. You choose which way they face. Opening one costs an extra step and makes 1 noise. Squeezing through a wall costs an extra step and makes 2.</p>
-  <p><b>Your lantern</b> shows what is in unopened rooms up to two rooms away. You only see where the doorways are when you open one.</p>
+  <p><b>New rooms</b> appear when you walk into the dark. You choose which way they face. Opening one costs the same 1 step as any room, but makes 1 noise. Squeezing through a wall costs an extra step and makes 2.</p>
+  <p><b>Your lantern</b> shows what is in unopened rooms up to two rooms away from any open room. You only see where the doorways are when you open one.</p>
   <p><b>The Listener</b> moves at the end of every round toward the noisiest thief. If it reaches you, you lose <span data-catch></span> air. It gets faster each time someone takes a relic.</p>
   <p><b>The water</b> starts rising in round <span data-start-water></span>, or <span data-warning></span> rounds after the first thief gets out if that is sooner. It takes the outer rooms first, then one more ring every <span data-every></span> rounds.</p>
   <p><b>In a flooded room</b> the Listener can't hear you, chimes are silent, and chests float open: no step, no noise, 2 extra pearls. But end your turn there and you lose 2 air.</p>
@@ -46,7 +46,7 @@
   <details><summary>Cards, jitters and seasons</summary>
   <p><b>Some Market cards never join your deck.</b> "Use now" cards work the moment you buy them. Dares are free if you meet their condition right now, one a turn. Crew cards do more if you already played another crew card this turn.</p>
   <p><b>Jitters</b> cards turn up in your deck when the Listener catches you. They make 1 noise even if you don't play them.</p>
-  <p><b>Too loud?</b> Your noise stops at 8. Any more brings down a doorway nearby, though you can still squeeze through. Once the Landing floods, every round in the water hurts more.</p>
+  <p><b>Too loud?</b> Your noise stops at <span data-loudest></span>. Any more brings down a doorway nearby, though you can still squeeze through. Once the Landing floods, every round in the water hurts more.</p>
   <p><b>A season</b> is five races against the same bots. Get out and your whole deck comes home; run out of air and the cards you bought stay down there. Between races you sort your deck and spend drips in the Dry Room.</p></details>
   <button class="go" data-close>Got it</button></dialog>
 <dialog id="rest"><h2>Taking a breath</h2><p id="restnote"></p>

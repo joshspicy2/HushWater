@@ -49,7 +49,7 @@ function begin(state) {
   game = state; v = null; enter(); show();
 }
 function enter() {
-  whole = wide(); opening = true; warn = ''; hurry = false; seen = 0; paced = 0; wasMine = false; eye = null; fresh = true;
+  whole = wide(); opening = true; warn = ''; hurry = false; seen = 0; heard = 0; paced = 0; wasMine = false; eye = null; fresh = true;
   $('menu').hidden = true; $('game').hidden = false; $('pawns').innerHTML = ''; $('call').innerHTML = ''; $('shop').classList.remove('open');
   for (const d of document.querySelectorAll('dialog[open]')) d.close();
 }
@@ -71,7 +71,7 @@ const sound = createSound({ volume: store.get('hushwater-volume') ?? .7 });
 let heard = 0, heardTurn = false;
 /** Plays whatever has been logged since last time, and tells the sound where the Listener is. */
 function listen() {
-  const top = v.log.at(-1)?.id ?? 0, first = !heard || top < heard || opening, news = first ? [] : v.log.filter(e => e.id > heard), my = mine(); heard = top;
+  const top = v.log.at(-1)?.id ?? 0, first = !heard || top < heard, news = first ? [] : v.log.filter(e => e.id > heard), my = mine(); heard = top;
   sound.hear(news, { brief: hurry, cardOf: id => CARDS[id], wetAt: s => flooded(v, v.players[s].at) });
   if (my && !heardTurn && !first && !news.some(e => e.type === 'hurt')) setTimeout(() => sound.play('turn'), news.length ? 500 : 0); heardTurn = my;
   if (flat || !deep) placeListener();
@@ -108,7 +108,7 @@ function draw() {
   $('snare').innerHTML = canSet(p, my) ? `<button class="plain" data-do="trap" aria-label="Set a rattle in this room, 1 step, ${trapsLeft(p)} left">${sign('rattle')}<span>Set rattle<small>1 step, ${trapsLeft(p)} left</small></span></button>` : '';
   const turn = v.players[v.turn];
   $('bar').innerHTML = `<span class="steps">${my ? many(p.steps, 'step') : v.over ? 'Race over' : `<i style="--c:${COLORS[turn.seat]}"></i>${esc(turn.name)}`}<small id="clock"></small></span>${b.join('')}`; tick();
-  $('hand').innerHTML = p.hand.map((id, i) => card(id, `data-play="${i}"`, my && !v.pending)).join('') || `<p>${p.status === 'escaped' ? 'You are out, with your relic. Watch the others race the water.' : p.status === 'lost' ? 'You ran out of air. Watch how the others do.' : my ? 'Every card played. Walk, buy a card, or end your turn.' : ''}</p>`;
+  $('hand').innerHTML = p.hand.map((id, i) => card(id, `data-play="${i}"`, my && !v.pending)).join('') || `<p>${p.status === 'escaped' ? `You are out, with your relic${carried(p) > 1 ? 's' : ''}. Watch the others race the water.` : p.status === 'lost' ? 'You ran out of air. Watch how the others do.' : my ? 'Every card played. Walk, buy a card, or end your turn.' : ''}</p>`;
   $('hand').classList.toggle('wait', !my);
   $('deck').innerHTML = p.status !== 'in' ? '' : `Deck ${p.deckSize} &nbsp; Discard ${p.discard.length}${p.stays.length ? ` &nbsp; In play: ${p.stays.map(id => CARDS[id].name).join(', ')}` : ''}`;
   $('purse').textContent = `You have ${many(p.pearls, 'pearl')}`;
@@ -142,7 +142,7 @@ function lookAt(to) {
 function movesFor(p, my) {
   if (!my || v.pending) return [];
   return [0, 1, 2, 3, 4, 5].map(d => ({ d, w: passage(v, p.at, d, p.slip) })).filter(({ w }) => w && w.cost <= p.steps).map(({ d, w }) => {
-    const trap = (v.rooms[w.to]?.trap ?? v.me) !== v.me, loudness = noiseOf(v, p, w);
+    const trap = (v.rooms[w.to]?.trap ?? v.me) !== v.me, lit = v.glimpse?.[w.to], loudness = noiseOf(w.fresh && lit ? { ...v, rooms: { ...v.rooms, [w.to]: { kind: lit } } } : v, p, w); // chimes the lantern shows count too
     return { ...w, d, trap, loudness, why: `${w.fresh ? `Open ${KIND[v.glimpse?.[w.to]] ?? 'a new room'}` : 'Move'}${w.wall ? ' through the wall' : ''}, ${many(w.cost, 'step')}${loudness ? `, ${loudness} noise` : ''}${trap ? `, sets off ${esc(v.players[v.rooms[w.to].trap].name)}'s rattle` : ''}` };
   });
 }
@@ -166,8 +166,8 @@ function draw3d(p, my) {
   reachable = movesFor(p, my); if (v.pending) turned %= v.pending.options.length;
   deep.draw(v, { moves: reachable, doors: v.pending?.options[my ? turned : 0], hurry, fresh }); fresh = false;
   $('tags').innerHTML = reachable.map(m => `<button class="tag3${m.trap ? ' snap' : ''}${m.wall ? ' wall' : ''}" data-dir="${m.d}" data-at="${m.to}" aria-label="${m.why}" title="${m.why}"><b>${m.cost}</b>${m.loudness ? `<i>${sign(m.trap ? 'rattle' : 'noise')}${m.loudness}</i>` : ''}</button>`).join('');
-  const far = near(p).map(r => [r.at, 'gem', sign('relic'), r.value]); if (p.relic || p.status !== 'in') far.push([HOME, 'home', sign('step'), '']);
-  if (v.listener) far.push([v.listener, 'ear', `<svg viewBox="-60 -72 120 124" aria-hidden="true">${listener()}</svg>`, '']);
+  const far = v.listener ? [[v.listener, 'ear', `<svg viewBox="-60 -72 120 124" aria-hidden="true">${listener()}</svg>`, '']] : []; if (p.relic || p.status !== 'in') far.push([HOME, 'home', sign('step'), '']);
+  far.push(...near(p).map(r => [r.at, 'gem', sign('relic'), r.value])); // in order of importance: placeSigns drops a later one that would cover an earlier one
   $('far').innerHTML = far.map(([k, c, art, n]) => `<span class="${c}" data-at="${k}"><u></u>${art}${n ? `<b>${n}</b>` : ''}</span>`).join('');
   return reachable.length;
 }
@@ -177,11 +177,11 @@ function placeSigns() { // after every picture: keep the badges on their rooms, 
   deep.margins(H < 400 ? 40 : 56, low); $('far').classList.toggle('near', deep.danger < 2.3); if (v && !(++signs % 15)) placeListener();
   const from = v?.players[v.me].at, small = deep.roomSize < 62; // too far away to tap one room: a tap brings you closer
   for (const e of $('tags').children) { const s = deep.between(from, e.dataset.at, deep.roomSize < 110 ? .8 : .6, .1); e.hidden = small || s.behind || s.x < 0 || s.y < 40 || s.x > W || s.y > H; put(e, s.x, s.y); }
-  const shown = []; for (const e of [...$('far').children].reverse()) { // home and the Listener come first: a relic never covers them
-    const s = deep.place(e.dataset.at, .5), cx = W / 2, cy = (70 + H - low) / 2, dx = (s.x - cx) * (s.behind ? -1 : 1), dy = (s.y - cy) * (s.behind ? -1 : 1), f = Math.max(Math.abs(dx) / (cx - 30), Math.abs(dy) / (cy - 70 - 24));
+  const shown = []; for (const e of $('far').children) { // the Listener and home come first, then the nearest relic
+    const s = deep.place(e.dataset.at, .5), cx = W / 2, cy = (70 + H - low) / 2, dx = (s.x - cx) * (s.behind ? -1 : 1), dy = (s.y - cy) * (s.behind ? -1 : 1), f = Math.max(Math.abs(dx) / (cx - 30), Math.abs(dy) / (cy - 70 - 32));
     e.hidden = !s.behind && (f <= 1.06 || (s.x > 22 && s.x < W - 22 && s.y > 76 && s.y < H - 40)); if (e.hidden) continue; let x = cx + dx / f, y = cy + dy / f; if (x > W - 170 && y < 124 && !$('snare').hidden) y = 124;
-    const hit = () => shown.some(([a, b]) => Math.hypot(a - x, b - y) < 44);
-    if (hit()) { if (e.className === 'gem') { e.hidden = true; continue; } x += x > cx ? -46 : 46; }
+    const hit = () => shown.some(([a, b]) => Math.hypot(a - x, b - y) < 46);
+    if (hit() && e.className === 'gem') { e.hidden = true; continue; } for (let i = 0, by = x > cx ? -46 : 46; i < 3 && hit(); i++) x += by;
     shown.push([x, y]); put(e, x, y); e.firstChild.style.transform = `rotate(${Math.atan2(dy, dx).toFixed(2)}rad)`;
   }
 }
@@ -208,7 +208,7 @@ function drawRuin(p, my) {
   const busy = k => v.players.some(t => t.status === 'in' && t.at === k), wet = k => ring(k) >= v.water;
   for (const [k, r] of Object.entries(v.rooms)) o += `<g transform="${tr(k)}">${room(r, wet(k), busy(k))}</g>`;
   if (v.pending) { const opts = v.pending.options; turned %= opts.length; o += `<g transform="${tr(v.pending.at)}"${my && !tiny ? ' class="can" data-spin' : ''}>${room({ ...v.pending, doors: opts[my ? turned : 0] })}<polygon class="spot" points="${hex(92)}" fill="none" stroke="#ff7fc4" stroke-width="10"/></g>`; }
-  for (const k in v.glimpse) o += `<g transform="${tr(k)}" opacity=".45">${room({ kind: v.glimpse[k], doors: [], n: 2 })}</g>`;
+  for (const k in v.glimpse) o += `<g transform="${tr(k)}" opacity=".62">${room({ kind: v.glimpse[k], doors: [], n: 2 })}</g>`;
   for (const r of Object.values(v.relics)) o += `<g transform="${tr(r.at)}">${v.rooms[r.at] ? '' : '<circle r="56" fill="#ff7fc4" opacity=".2"/>'}<g transform="translate(0 ${busy(r.at) ? -30 : v.rooms[r.at]?.trap === undefined ? -8 : -20})${tiny ? ' scale(1.5)' : ''}">${gem(r.value)}${r.under?.length ? `<text x="34" y="-14" font-family="Rakkas,serif" font-size="30" fill="#fff" stroke="#3b0d28" stroke-width="6" paint-order="stroke">+${r.under.length}</text>` : ''}</g></g>`;
   const traps = Object.entries(v.rooms).filter(([, r]) => r.trap !== undefined).map(([k, r]) => `<g transform="${tr(k)}">${rattle(COLORS[r.trap], r.trap === v.me, tiny ? Math.min(2.3, .34 * u) : 1)}</g>`).join('');
   let marks = '', badges = '', reach = 0;
@@ -225,20 +225,22 @@ function drawRuin(p, my) {
   for (const t of v.players) {
     if (t.status !== 'in') { $('pawn' + t.seat)?.remove(); continue; }
     const mates = v.players.filter(x => x.status === 'in' && x.at === t.at), i = mates.indexOf(t), n = mates.length;
-    place('pawn' + t.seat, t.at, n > 1 ? (i - (n - 1) / 2) * 38 : 0, shared(t.at) ? 42 : 28, thief(COLORS[t.seat], t.relic), 'r' + !!t.relic);
+    place('pawn' + t.seat, t.at, n > 1 ? (i - (n - 1) / 2) * 38 : 0, shared(t.at) ? 42 : 28, thief(COLORS[t.seat], carried(t)), 'r' + carried(t));
   }
   if (v.listener) place('listener', v.listener, 0, busy(v.listener) ? -26 : 0, listener(), 'l');
   if (!whole) { // signs at the edge point to what is out of sight
-    const pad = { x: 28 * u, top: 74 * u, low: (box.height < 400 ? 52 : 96) * u }, far = [];
-    for (const r of near(p)) far.push([r.at, `<g transform="scale(.62)">${gem()}</g>`, '#ff7fc4', r.value]);
-    if (p.relic || p.status !== 'in') far.push([HOME, `<g transform="scale(.8)">${sign('step', 'x="-16" y="-16" width="32" height="32" color="#f6ead6"')}</g>`, '#f6ead6', '']);
+    const pad = { x: 28 * u, top: 74 * u, low: (box.height < 400 ? 52 : 96) * u }, far = [], shown = []; // most important first, as in 3D
     if (v.listener) far.push([v.listener, `<g transform="scale(.42)">${listener()}</g>`, '#f4eef0', '']);
+    if (p.relic || p.status !== 'in') far.push([HOME, `<g transform="scale(.8)">${sign('step', 'x="-16" y="-16" width="32" height="32" color="#f6ead6"')}</g>`, '#f6ead6', '']);
+    for (const r of near(p)) far.push([r.at, `<g transform="scale(.62)">${gem()}</g>`, '#ff7fc4', r.value]);
     for (const [k, art, c, n] of far) {
       const [x, y] = at(k), dx = x - cx, dy = y - cy, rx = w / 2 - pad.x, ry = h / 2 - (dy < 0 ? pad.top : pad.low);
       const f = Math.max(Math.abs(dx) / rx, Math.abs(dy) / ry); if (f <= 1 || (Math.abs(dx) < w / 2 - 6 * u && dy > 62 * u - h / 2 && dy < h / 2 - 8 * u)) continue;
-      const px = dx / f, py = dy / f, under = canSet(p, my) && px > w / 2 - 162 * u && py < 124 * u - h / 2; // step out from behind the rattle button
+      let px = dx / f, py = dy / f; if (canSet(p, my) && px > w / 2 - 162 * u && py < 124 * u - h / 2) py = 124 * u - h / 2; // step out from behind the rattle button
+      const hit = () => shown.some(([a, b]) => Math.hypot(a - px, b - py) < 40 * u); if (hit() && n) continue;
+      for (let i = 0, by = (px > 0 ? -42 : 42) * u; i < 3 && hit(); i++) px += by; shown.push([px, py]);
       const a = Math.atan2(dy, dx) * 180 / Math.PI;
-      marks += `<g transform="translate(${(cx + px).toFixed(1)} ${(cy + (under ? 124 * u - h / 2 : py)).toFixed(1)}) scale(${(u * .72).toFixed(2)})"><path transform="rotate(${a.toFixed(0)})" d="M22-11L35 0L22 11Z" fill="${c}"/><circle r="24" fill="#08262c" stroke="${c}" stroke-width="3"/>${art}${n ? `<text text-anchor="middle" y="21" font-family="Rakkas,Georgia,serif" font-size="21" fill="#fff" stroke="#3b0d28" stroke-width="5" paint-order="stroke">${n}</text>` : ''}</g>`;
+      marks += `<g transform="translate(${(cx + px).toFixed(1)} ${(cy + py).toFixed(1)}) scale(${(u * .72).toFixed(2)})"><path transform="rotate(${a.toFixed(0)})" d="M22-11L35 0L22 11Z" fill="${c}"/><circle r="24" fill="#08262c" stroke="${c}" stroke-width="3"/>${art}${n ? `<text text-anchor="middle" y="21" font-family="Rakkas,Georgia,serif" font-size="21" fill="#fff" stroke="#3b0d28" stroke-width="5" paint-order="stroke">${n}</text>` : ''}</g>`;
     }
   }
   $('marks').innerHTML = traps + marks + badges; // over the pawns, so a thief never hides a rattle
@@ -320,7 +322,7 @@ function finish() {
   const list = [...v.players].sort((a, b) => b.score.total - a.score.total || (a.place ?? 9) - (b.place ?? 9)), w = v.players[v.winner], me = v.players[v.me];
   const again = game?.season ? '<button class="go hot" data-season>To the Dry Room</button>' : game || table?.host ? '<button class="go hot" data-again>Race again</button>' : '<span>Waiting for the host to start another race.</span>';
   $('end').innerHTML = `<svg viewBox="-46 -42 92 78" aria-hidden="true">${thief(COLORS[w.seat], w.status === 'escaped')}</svg><h2>${w.seat === v.me ? 'You won' : `${esc(w.name)} won`}</h2><p>${me.status === 'escaped' ? `You got out${me.place === 1 ? ' first' : ''} with ${many(me.score.total, 'point')}.` : `You never made it out, but kept ${many(me.score.total, 'point')}.`}</p>
-  <table><tr><th>Thief</th><th>Relic</th><th>Pearls</th><th>Cards</th><th>Exit</th><th>Total</th></tr>${list.map(t => `<tr${t.seat === v.me ? ' class="me"' : ''}><td><i style="--c:${COLORS[t.seat]}"></i>${esc(t.name)}</td><td>${t.score.relic}</td><td>${t.score.pearls}</td><td>${t.score.cards}</td><td>${t.score.race}</td><td><b>${t.score.total}</b></td></tr>`).join('')}</table><div class="row">${again}<button class="go" data-menu>Menu</button></div>`;
+  <table><tr><th>Thief</th><th>Relics</th><th>Pearls</th><th>Cards</th><th>Exit</th><th>Total</th></tr>${list.map(t => `<tr${t.seat === v.me ? ' class="me"' : ''}><td><i style="--c:${COLORS[t.seat]}"></i>${esc(t.name)}</td><td>${t.score.relic}</td><td>${t.score.pearls}</td><td>${t.score.cards}</td><td>${t.score.race}</td><td><b>${t.score.total}</b></td></tr>`).join('')}</table><div class="row">${again}<button class="go" data-menu>Menu</button></div>`;
   if (!$('end').open) $('end').showModal();
 }
 
@@ -408,6 +410,7 @@ function offerResume() {
 const run = seasonRun({ page: $('menu'), row: $('seasonmenu'), screen: $('season'), begin, toMenu: leave });
 $('scene').innerHTML = scene(); in3d();
 document.querySelector('[data-catch]').textContent = CATCH;
+document.querySelector('[data-loudest]').textContent = engine.NOISE_CAP;
 document.querySelector('[data-start-water]').textContent = WATER_START;
 document.querySelector('[data-warning]').textContent = WATER_WARNING;
 document.querySelector('[data-every]').textContent = WATER_EVERY;

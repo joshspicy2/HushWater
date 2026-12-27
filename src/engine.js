@@ -2,7 +2,7 @@
 // The browser and the host both use this file. Never write a rule anywhere else.
 import { CARDS, STARTERS, MARKET, CONDITIONS } from './cards.js';
 
-export const RADIUS = 5, MAX_AIR = 7, HAND = 5, MAX_QUIET = 3, CATCH = 2, NOISE_CAP = 8;
+export const RADIUS = 5, MAX_AIR = 7, HAND = 5, MAX_QUIET = 3, CATCH = 2, NOISE_CAP = 10;
 export const NAMES = ['Lantern', 'Kelp', 'Coral', 'Slate'];
 export const DIRS = [[1, 0], [0, 1], [-1, 1], [-1, 0], [0, -1], [1, -1]];
 export const key = (q, r) => `${q},${r}`;
@@ -75,7 +75,7 @@ export function newGame({ players, seed = 1, size = RADIUS, alert = 1 }) {
   const inner = ringPath(size - 1);
   for (let i = 0; i < players.length; i++) {
     const k = inner[Math.floor(((spin + (i + .5) / players.length) % 1) * inner.length)];
-    s.relics[k] = { value: 5 + (i % 2), at: k };
+    s.relics[k] = { value: 3 + (i % 2), at: k };
   }
   s.players = players.map((p, seat) => {
     const deck = ownDeck(p);
@@ -187,12 +187,12 @@ export function passage(s, a, d, slip) {
   if (ring(b) > sizeOf(s)) return null;
   const there = s.rooms[b], door = passable(s, a, d);
   const wall = !door && !slip;
-  return { to: b, wall, cost: (wall ? 2 : 1) + (there ? 0 : 1), noise: (wall ? 2 : 0) + (there ? 0 : 1), fresh: !there };
+  return { to: b, wall, cost: wall ? 2 : 1, noise: (wall ? 2 : 0) + (there ? 0 : 1), fresh: !there };
 }
 /** All the noise a move will make for this thief: the way through, hurrying, chimes and a rival's rattle. w comes from passage(). */
 export function noiseOf(s, p, w) {
-  const room = s.rooms[w.to];
-  return w.noise + clatter(p) + (p.moved >= 4 ? 1 : 0) + (room?.kind === 'chimes' && !flooded(s, w.to) ? 2 : 0) + (room?.trap !== undefined && room.trap !== p.seat ? RATTLE_NOISE : 0);
+  const room = s.rooms[w.to], kind = room?.kind ?? s.glimpse?.[w.to]; // a view knows the kind of an unopened room nearby
+  return w.noise + clatter(p) + (p.moved >= 4 ? 1 : 0) + (kind === 'chimes' && !flooded(s, w.to) ? 2 : 0) + (room?.trap !== undefined && room.trap !== p.seat ? RATTLE_NOISE : 0);
 }
 // The Listener only uses rooms that are already open, and slides through walls.
 const open = (s, k) => DIRS.map((_, d) => step(k, d)).filter(n => s.rooms[n]);
@@ -388,7 +388,7 @@ function advance(s) {
 }
 export const WATER_START = 12, WATER_EVERY = 2, WATER_WARNING = 3, WAKES = 2, DROWN = 2;
 /** Points for being the first, second, third and fourth thief out. */
-export const RACE = [36, 18, 7, 0];
+export const RACE = [40, 15, 5, 0];
 /** Rounds until the water next rises. */
 export const waterIn = s => s.round < sinks(s) ? sinks(s) - s.round : WATER_EVERY - ((s.round - sinks(s)) % WATER_EVERY);
 /** The round the water starts to rise in. */

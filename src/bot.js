@@ -28,7 +28,7 @@ function field(s, from, { slip = 0, back = false, fear = 1, lure = 0 } = {}) {
   const noise = 0.3 * fear, wall = slip ? 0 : 1 + 2 * noise;
   const cost = (a, d, b) => {
     const A = mask[a], B = mask[b], shut = (A >= 0 && !(A >> d & 1)) || (B >= 0 && !(B >> (d + 3) % 6 & 1));
-    return 1 + (shut ? wall : A < 0 ? 0.3 * wall : 0) + (B < 0 ? 1 + noise - lure : 0) + extra[b];
+    return 1 + (shut ? wall : A < 0 ? 0.3 * wall : 0) + (B < 0 ? noise - Math.min(noise, lure) : 0) + extra[b];
   };
   best[AT.get(from)] = 0;
   for (;;) {

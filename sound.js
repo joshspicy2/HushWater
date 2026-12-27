@@ -3,7 +3,7 @@
 const rand = (a, b) => a + Math.random() * (b - a);
 
 export function createSound({ volume = .7 } = {}) {
-  let ac = null, out, fx, wet, hiss, legs, level = volume, near = { rooms: 99, pan: 0, hunting: false }, timers = [], quiet = false;
+  let ac = null, out, fx, wet, hiss, legs, level = volume, near = { rooms: 99, pan: 0, hunting: false }, timers = [], quiet = false, ahead = 0; // ahead: seconds to hold a sound back, on the audio clock, so a slow picture never bunches them up
 
   function start() {
     if (ac) { if (ac.state !== 'running' && !document.hidden) ac.resume().catch(() => {}); return; }
@@ -23,13 +23,13 @@ export function createSound({ volume = .7 } = {}) {
   // ---- the two building blocks
   /** A tone that slides from one pitch to another and dies away. */
   function tone(from, to, long, loud, { type = 'sine', at = 0, attack = .006, echo = .4, into = fx, wobble = 0 } = {}) {
-    const t = ac.currentTime + at, o = ac.createOscillator(), g = ac.createGain(); o.type = type; o.frequency.setValueAtTime(from, t); o.frequency.exponentialRampToValueAtTime(Math.max(20, to), t + long);
+    const t = ac.currentTime + ahead + at, o = ac.createOscillator(), g = ac.createGain(); o.type = type; o.frequency.setValueAtTime(from, t); o.frequency.exponentialRampToValueAtTime(Math.max(20, to), t + long);
     if (wobble) { const w = ac.createOscillator(), d = ac.createGain(); w.frequency.value = wobble; d.gain.value = from * .05; w.connect(d).connect(o.frequency); w.start(t); w.stop(t + long + .1); }
     g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(loud, t + attack); g.gain.exponentialRampToValueAtTime(.0001, t + long); o.connect(g); send(g, into, echo); o.start(t); o.stop(t + long + .05);
   }
   /** A puff of noise through a filter that slides: footsteps, splashes, falling stone. */
   function puff(from, to, long, loud, { type = 'bandpass', q = 1, at = 0, attack = .004, echo = .35, into = fx } = {}) {
-    const t = ac.currentTime + at, s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain(); s.buffer = hiss; s.loop = true; f.type = type; f.Q.value = q; f.frequency.setValueAtTime(from, t); f.frequency.exponentialRampToValueAtTime(Math.max(30, to), t + long);
+    const t = ac.currentTime + ahead + at, s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain(); s.buffer = hiss; s.loop = true; f.type = type; f.Q.value = q; f.frequency.setValueAtTime(from, t); f.frequency.exponentialRampToValueAtTime(Math.max(30, to), t + long);
     g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(loud, t + attack); g.gain.exponentialRampToValueAtTime(.0001, t + long); s.connect(f).connect(g); send(g, into, echo); s.start(t, Math.random() * .8); s.stop(t + long + .05);
   }
   function send(g, into, echo) { g.connect(into); if (echo && into === fx) { const e = ac.createGain(); e.gain.value = echo; g.connect(e).connect(wet); } }
@@ -103,10 +103,9 @@ export function createSound({ volume = .7 } = {}) {
     for (const e of news) {
       if (brief && !BIG.includes(e.type)) continue;
       const name = e.type === 'move' ? (e.wall ? 'squeeze' : 'step') : e.type === 'hurt' ? (e.why === 'listener' ? 'caught' : 'gulp') : NAME[e.type] ?? e.type;
-      if (name === 'card') { if (slaps++ < 7) { const c = cardOf(e.card), wait = at; setTimeout(() => live() && PLAY.card(c), wait); at += 130; } continue; } // every card is heard, one after another
+      if (name === 'card') { if (slaps++ < 12) { ahead = at / 1000; PLAY.card(cardOf(e.card)); ahead = 0; at += 130; } continue; } // every card is heard, one after another
       if (!PLAY[name] || done.has(name) || done.size > 4) continue; done.add(name);
-      const go = () => live() && PLAY[name](name === 'step' ? wetAt(e.seat) : e.n);
-      const late = name === 'caught' ? 560 : at; late ? setTimeout(go, late) : go(); at += 140; // the pounce lands about half a second in
+      const late = name === 'caught' ? 560 : at; ahead = late / 1000; PLAY[name](name === 'step' ? wetAt(e.seat) : e.n); ahead = 0; at += 140; // the pounce lands about half a second in
     }
   }
   for (const t of ['pointerup', 'click', 'keydown', 'touchend']) addEventListener(t, start, { passive: true, capture: true });
